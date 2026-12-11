@@ -3,7 +3,7 @@
 System-wide PipeWire 4-channel speaker DSP profile and companion system tray controller for the 12-inch MacBook (`MacBook10,1` / A1534) on Linux.
 
 ## Overview
-The ultra-thin, fanless 12-inch MacBook relies heavily on macOS CoreAudio DSP to shape its four micro-drivers (`FL`, `FR`, `RL`, `RR`). Without DSP on Linux, the speakers suffer from severe sub-135 Hz mechanical cone distortion/buzz, aluminum unibody chassis resonances (~890 Hz and ~1375 Hz), and upper-mid metallic glare.
+The ultra-thin, fanless 12-inch MacBook relies heavily on macOS CoreAudio DSP to shape its four micro-drivers (`FL`, `FR`, `RL`, `RR`). Without a DSP on Linux, the speakers suffer from severe sub-135 Hz mechanical cone distortion/buzz, aluminum unibody chassis resonances (~890 Hz and ~1375 Hz), and upper-mid metallic glare.
 
 ### What's Included in `v0.1`
 - **System-Wide PipeWire Filter Chain (`config/macbook12-dsp.conf` & `config/99-macbook12-clock.conf`):**
@@ -69,3 +69,8 @@ To remove the system-wide PipeWire configs, tray binary, and systemd user servic
 - [ ] Optional toggleable upper-band stereo stage widening
 - [ ] Optional gentle multiband dynamics for late-night/low-volume listening
 - [ ] `v1.0` Public release
+
+---
+
+## AI Co-Pilot Disclaimer ✨
+This PipeWire filter graph, installer script, and PyQt6 tray controller were co-designed, tuned from REW acoustic sweeps, and debugged in real time with **Google Gemini**. Because even tiny laptop speakers deserve a little machine-learning magic.
