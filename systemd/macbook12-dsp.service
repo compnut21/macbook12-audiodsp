@@ -1,0 +1,13 @@
+[Unit]
+Description=MacBook10,1 Dynamic Speaker DSP & Tray Controller
+After=graphical-session.target pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/macbook12-dsp-tray
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

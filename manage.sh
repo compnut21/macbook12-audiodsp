@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  echo "Error: Do not run manage.sh with sudo or as root."
+  echo "Run ./manage.sh -i as your normal user; sudo will be prompted only for /etc/pipewire."
+  exit 1
+fi
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SYS_PW_DIR="/etc/pipewire/pipewire.conf.d"
+USER_PW_DIR="$HOME/.config/pipewire/pipewire.conf.d"
+BIN_DIR="$HOME/.local/bin"
+ICON_DIR="$HOME/.local/share/macbook12-dsp/assets"
+SYSTEMD_DIR="$HOME/.config/systemd/user"
+
+usage() {
+  echo "Usage: $0 [-i | -u]"
+  echo "  -i    Install system-wide PipeWire DSP (/etc/pipewire) & userspace tray controller"
+  echo "  -u    Uninstall system-wide DSP config & userspace tray controller"
+  exit 1
+}
+
+version_ge() {
+  printf '%s\n%s\n' "$2" "$1" | sort -V -C
+}
+
+check_deps() {
+  echo "[*] Checking system dependencies..."
+  for cmd in pipewire wireplumber pw-cli pactl systemctl python3 sudo; do
+    command -v "$cmd" >/dev/null 2>&1 || {
+      echo "Error: '$cmd' is required but not installed."
+      exit 1
+    }
+  done
+
+  local pw_ver wp_ver
+  pw_ver=$(pipewire --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)
+  wp_ver=$(wireplumber --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)
+
+  if [[ -n "$pw_ver" ]] && ! version_ge "$pw_ver" "1.0.0"; then
+    echo "Warning: PipeWire $pw_ver detected (1.0.0+ recommended)."
+  fi
+  if [[ -n "$wp_ver" ]] && ! version_ge "$wp_ver" "0.5.0"; then
+    echo "Warning: WirePlumber $wp_ver detected (0.5.0+ required for modern session rules)."
+  fi
+
+  if ! find -L /usr/lib /usr/lib64 /usr/local/lib -maxdepth 3 -name "fast_lookahead_limiter_1913.so" 2>/dev/null | grep -q .; then
+    echo "Error: SWH LADSPA limiter plugin (fast_lookahead_limiter_1913.so) not found."
+    echo "  Fedora/Ultramarine: sudo dnf install ladspa-swh-plugins"
+    echo "  Debian/Ubuntu:      sudo apt install swh-plugins"
+    echo "  Arch Linux:         sudo pacman -S swh-plugins"
+    exit 1
+  fi
+
+  if ! python3 -c "import PyQt6" 2>/dev/null; then
+    echo "Error: PyQt6 is required for the system tray controller."
+    echo "  Fedora/Ultramarine: sudo dnf install python3-pyqt6"
+    echo "  Debian/Ubuntu:      sudo apt install python3-pyqt6"
+    echo "  Arch Linux:         sudo pacman -S python-pyqt6"
+    exit 1
+  fi
+}
+
+ensure_surround_profile() {
+  local card
+  card=$(pactl list cards short | awk '/pci-0000_00_1f\.3/ {print $2; exit}')
+  if [[ -z "$card" ]]; then
+    echo "Warning: Built-in Intel HDA audio card (pci-0000_00_1f.3) not detected."
+    return
+  fi
+
+  if ! pactl list cards | grep -q "output:analog-surround-40"; then
+    echo "Warning: 4-channel speaker profile (output:analog-surround-40) not exposed by kernel."
+    echo "Ensure your kernel includes the MacBook10,1 4-channel snd_hda_intel quirk."
+    return
+  fi
+
+  echo "[*] Setting $card profile to analog-surround-40..."
+  pactl set-card-profile "$card" output:analog-surround-40 2>/dev/null || true
+}
+
+install_dsp() {
+  check_deps
+  ensure_surround_profile
+
+  echo "[*] Installing system-wide PipeWire DSP configuration (requires sudo)..."
+  rm -f "$USER_PW_DIR/macbook12-dsp.conf"
+  sudo mkdir -p "$SYS_PW_DIR"
+  sudo cp "$REPO_DIR/config/macbook12-dsp.conf" "$SYS_PW_DIR/macbook12-dsp.conf"
+  sudo chmod 644 "$SYS_PW_DIR/macbook12-dsp.conf"
+
+  echo "[*] Installing userspace tray controller and systemd user unit..."
+  mkdir -p "$BIN_DIR" "$ICON_DIR" "$SYSTEMD_DIR"
+  cp "$REPO_DIR/assets/"*.svg "$ICON_DIR/"
+  install -m 755 "$REPO_DIR/src/macbook12_dsp_tray.py" "$BIN_DIR/macbook12-dsp-tray"
+  cp "$REPO_DIR/systemd/macbook12-dsp.service" "$SYSTEMD_DIR/"
+
+  rm -f "$HOME/.local/state/wireplumber/default-nodes"
+  echo "[*] Restarting PipeWire and starting tray service..."
+  systemctl --user restart pipewire pipewire-pulse wireplumber
+  sleep 1.5
+
+  if ! pactl list short sinks | grep -q "effect_input.macbook12_dsp"; then
+    echo "Error: PipeWire failed to initialize 'effect_input.macbook12_dsp'."
+    echo "Check logs with: journalctl --user -u pipewire -n 30"
+    exit 1
+  fi
+
+  systemctl --user daemon-reload
+  systemctl --user enable --now macbook12-dsp.service
+  echo "[+] Install complete! System-wide DSP and userspace tray controller are active."
+}
+
+uninstall_dsp() {
+  echo "[*] Stopping and disabling userspace tray service..."
+  systemctl --user disable --now macbook12-dsp.service 2>/dev/null || true
+
+  echo "[*] Removing system-wide DSP config (requires sudo)..."
+  sudo rm -f "$SYS_PW_DIR/macbook12-dsp.conf"
+
+  echo "[*] Removing userspace files..."
+  rm -f "$USER_PW_DIR/macbook12-dsp.conf" \
+        "$BIN_DIR/macbook12-dsp-tray" \
+        "$SYSTEMD_DIR/macbook12-dsp.service" \
+        "$HOME/.local/state/wireplumber/default-nodes"
+  rm -rf "$HOME/.local/share/macbook12-dsp"
+
+  systemctl --user daemon-reload
+  echo "[*] Restarting PipeWire and WirePlumber..."
+  systemctl --user restart pipewire pipewire-pulse wireplumber
+  echo "[+] Uninstall complete. Saved user preferences remain in ~/.config/macbook12-dsp/."
+}
+
+[[ $# -eq 0 ]] && usage
+
+while getopts "iu" opt; do
+  case "$opt" in
+    i) install_dsp ;;
+    u) uninstall_dsp ;;
+    *) usage ;;
+  esac
+done
