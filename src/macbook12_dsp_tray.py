@@ -170,10 +170,11 @@ class DspController(QObject):
                 self.state_changed.emit("Speaker DSP Bypassed", False)
                 return
 
+            if hw_sink:
+                run_cmd(["pactl", "set-sink-mute", hw_sink, "0"])
+                run_cmd(["pactl", "set-sink-volume", hw_sink, "100%", "100%", "100%", "100%"])
+
             if force_routing or self.mode in ("headphones", "bypassed", "unknown"):
-                if hw_sink:
-                    run_cmd(["pactl", "set-sink-mute", hw_sink, "0"])
-                    run_cmd(["pactl", "set-sink-volume", hw_sink, "100%", "100%", "100%", "100%"])
                 if default_sink in ("", hw_sink, DSP_SINK_NAME):
                     run_cmd(["pactl", "set-default-sink", DSP_SINK_NAME])
                     self.move_all_streams_to(DSP_SINK_NAME)

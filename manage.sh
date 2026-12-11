@@ -88,6 +88,8 @@ install_dsp() {
   rm -f "$USER_PW_DIR/macbook12-dsp.conf"
   sudo mkdir -p "$SYS_PW_DIR"
   sudo cp "$REPO_DIR/config/macbook12-dsp.conf" "$SYS_PW_DIR/macbook12-dsp.conf"
+  sudo cp "$REPO_DIR/config/99-macbook12-clock.conf" "$SYS_PW_DIR/99-macbook12-clock.conf"
+  sudo chmod 644 "$SYS_PW_DIR/99-macbook12-clock.conf"
   sudo chmod 644 "$SYS_PW_DIR/macbook12-dsp.conf"
 
   echo "[*] Installing userspace tray controller and systemd user unit..."
@@ -117,7 +119,7 @@ uninstall_dsp() {
   systemctl --user disable --now macbook12-dsp.service 2>/dev/null || true
 
   echo "[*] Removing system-wide DSP config (requires sudo)..."
-  sudo rm -f "$SYS_PW_DIR/macbook12-dsp.conf"
+  sudo rm -f "$SYS_PW_DIR/macbook12-dsp.conf" "$SYS_PW_DIR/99-macbook12-clock.conf"
 
   echo "[*] Removing userspace files..."
   rm -f "$USER_PW_DIR/macbook12-dsp.conf" \
