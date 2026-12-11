@@ -1,11 +1,11 @@
-# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.2`)
+# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.3`)
 
 System-wide PipeWire 4-channel speaker DSP profile and companion system tray controller for the 12-inch MacBook (`MacBook10,1` / A1534) on Linux.
 
 ## Overview
 The ultra-thin, fanless 12-inch MacBook relies heavily on macOS CoreAudio DSP to shape its four micro-drivers (`FL`, `FR`, `RL`, `RR`). Without a DSP on Linux, the speakers suffer from severe sub-135 Hz mechanical cone distortion/buzz, aluminum unibody chassis resonances (~890 Hz and ~1375 Hz), and upper-mid metallic glare.
 
-### What's Included in `v0.2`
+### What's Included in `v0.3`
 - **System-Wide PipeWire Filter Chain (`config/macbook12-dsp.conf` & `config/99-macbook12-clock.conf`):**
   - **135 Hz 4th-Order Excursion Protection:** Eliminates sub-135 Hz cone over-excursion and chassis buzz.
   - **Generalized Unibody Acoustic EQ:** Flattens aluminum chassis ringing (~890 Hz and ~1375 Hz), tames metallic glare (~5.5 kHz), and restores clean upper-bass punch (~150 Hz).
@@ -65,7 +65,7 @@ To remove the system-wide PipeWire configs, tray binary, and systemd user servic
 
 ## Roadmap toward `v1.0`
 - [x] `v0.1` System-wide 4-channel acoustic baseline, excursion protection & PyQt6 tray controller
-- [ ] Optional toggleable psychoacoustic sub-harmonic bass enhancement
+- [x] `v0.3` Toggleable psychoacoustic sub-harmonic bass synthesis & smoothed limiters
 - [x] `v0.2` Outer-edge upper-band stereo stage widening & live slider Control Window
 - [ ] Optional gentle multiband dynamics for late-night/low-volume listening
 - [ ] `v1.0` Public release

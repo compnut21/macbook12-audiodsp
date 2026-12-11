@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.2
+MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.3.0
 Companion Controller for /etc/pipewire/pipewire.conf.d/macbook12-dsp.conf
 
 ARCHITECTURE & VERSION HISTORY:
@@ -14,6 +14,9 @@ ARCHITECTURE & VERSION HISTORY:
   - v0.2.0: Added persistent Control Window with click-to-tick dB sliders (Bass,
             Voice, Stereo Width), dynamic tray labels, and Outer-Edge 350 Hz
             Mid-Side stereo stage widening controls.
+  - v0.3.0: Added mono 28-115 Hz psychoacoustic sub-harmonic bass synthesis
+            (SC4M compressor + Chebyshev harmonicGen + -3 dBFS sidechain limiter),
+            expanded slider ranges for future presets, and smoothed output limiters.
 """
 
 import json
@@ -40,7 +43,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-APP_VERSION = "0.2-dev"
+APP_VERSION = "0.3.0"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 FILTER_NODE_DESC = "MacBook 12 Speaker DSP"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
@@ -58,6 +61,8 @@ DEFAULT_CONFIG = {
     "bass_db": 2.5,
     "voice_clarity": False,
     "voice_db": 2.0,
+    "sub_harm_enabled": False,
+    "sub_harm_pct": 45.0,
     "width_enabled": False,
     "width_db": 2.5,
 }
@@ -123,9 +128,10 @@ class DspController(QObject):
                             merged[k] = bool(data[k])
                         elif isinstance(default_val, float):
                             merged[k] = float(data[k])
-                merged["bass_db"] = max(0.0, min(5.0, merged["bass_db"]))
-                merged["voice_db"] = max(0.0, min(4.0, merged["voice_db"]))
-                merged["width_db"] = max(0.0, min(4.5, merged["width_db"]))
+                merged["bass_db"] = max(0.0, min(8.0, merged["bass_db"]))
+                merged["voice_db"] = max(0.0, min(6.0, merged["voice_db"]))
+                merged["sub_harm_pct"] = max(0.0, min(100.0, merged["sub_harm_pct"]))
+                merged["width_db"] = max(0.0, min(7.5, merged["width_db"]))
                 return merged
         except Exception:
             pass
@@ -145,7 +151,7 @@ class DspController(QObject):
             m = re.match(r"^\s*id\s+(\d+),", line)
             if m:
                 current_id = m.group(1)
-            elif current_id and (FILTER_NODE_DESC in line or "effect_output.macbook12_dsp" in line):
+            elif current_id and "effect_input.macbook12_dsp" in line:
                 return current_id
         return None
 
@@ -167,19 +173,22 @@ class DspController(QObject):
             if parts:
                 run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
 
-    def apply_dsp_params(self, gain_db, bass_db, voice_db, width_db):
+    def apply_dsp_params(self, gain_db, bass_db, voice_db, sub_harm_pct, width_db):
         if not self.node_id:
             self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
 
+        sub_lin = max(0.0, min(1.0, sub_harm_pct / 100.0))
         side_lin = 10.0 ** (width_db / 20.0)
-        side_air_db = (width_db / 4.5) * 1.5
+        side_air_db = min(2.5, (width_db / 4.5) * 1.5)
 
         params = (
             f'"dyn_gain_L:Gain" {gain_db:.3f} "dyn_gain_R:Gain" {gain_db:.3f} '
             f'"dyn_bass_L:Gain" {bass_db:.3f} "dyn_bass_R:Gain" {bass_db:.3f} '
             f'"dyn_voice_L:Gain" {voice_db:.3f} "dyn_voice_R:Gain" {voice_db:.3f} '
+            f'"sum_FL:Gain 4" {sub_lin:.4f} "sum_FR:Gain 4" {sub_lin:.4f} '
+            f'"sum_RL:Gain 4" {sub_lin:.4f} "sum_RR:Gain 4" {sub_lin:.4f} '
             f'"sum_FL:Gain 3" {side_lin:.4f} "sum_FR:Gain 3" {-side_lin:.4f} '
             f'"wid_air_S:Gain" {side_air_db:.3f}'
         )
@@ -242,8 +251,9 @@ class DspController(QObject):
             if self.config["voice_clarity"]:
                 targets["dyn_voice"] += self.config["voice_db"]
 
+            active_sub = self.config["sub_harm_pct"] if self.config["sub_harm_enabled"] else 0.0
             active_width = self.config["width_db"] if self.config["width_enabled"] else 0.0
-            self.apply_dsp_params(targets["dyn_gain"], targets["dyn_bass"], targets["dyn_voice"], active_width)
+            self.apply_dsp_params(targets["dyn_gain"], targets["dyn_bass"], targets["dyn_voice"], active_sub, active_width)
             self.state_changed.emit("DSP Active • 44.1 kHz / 32-bit Float", True)
 
     def start_listener(self):
@@ -312,13 +322,16 @@ class ControlWindow(QDialog):
         ctrl_layout.addWidget(self.cb_adaptive)
 
         self.cb_bass, self.sl_bass = self._add_slider_row(
-            ctrl_layout, "Bass Warmth (150 Hz)", "bass_boost", "bass_db", 0.0, 5.0
+            ctrl_layout, "Bass Warmth (150 Hz)", "bass_boost", "bass_db", 0.0, 8.0, 0.5
+        )
+        self.cb_sub, self.sl_sub = self._add_slider_row(
+            ctrl_layout, "Sub-Harmonic Bass (28-115 Hz -> 145-310 Hz)", "sub_harm_enabled", "sub_harm_pct", 0.0, 100.0, 5.0
         )
         self.cb_voice, self.sl_voice = self._add_slider_row(
-            ctrl_layout, "Voice Clarity (2.8 kHz)", "voice_clarity", "voice_db", 0.0, 4.0
+            ctrl_layout, "Voice Clarity (2.8 kHz)", "voice_clarity", "voice_db", 0.0, 6.0, 0.5
         )
         self.cb_width, self.sl_width = self._add_slider_row(
-            ctrl_layout, "Stereo Stage Widening (>350 Hz Outer)", "width_enabled", "width_db", 0.0, 4.5
+            ctrl_layout, "Stereo Stage Widening (>350 Hz Outer)", "width_enabled", "width_db", 0.0, 7.5, 0.5
         )
         root.addWidget(ctrl_box)
 
@@ -337,7 +350,7 @@ class ControlWindow(QDialog):
         btn_row.addWidget(close_btn)
         root.addLayout(btn_row)
 
-    def _add_slider_row(self, parent_layout, label_prefix, toggle_key, val_key, min_db, max_db):
+    def _add_slider_row(self, parent_layout, label_prefix, toggle_key, val_key, min_val, max_val, step_size):
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         line.setFrameShadow(QFrame.Shadow.Sunken)
@@ -345,14 +358,14 @@ class ControlWindow(QDialog):
 
         cb = QCheckBox(label_prefix)
         slider = ClickSlider(Qt.Orientation.Horizontal)
-        slider.setRange(int(round(min_db / 0.5)), int(round(max_db / 0.5)))
+        slider.setRange(int(round(min_val / step_size)), int(round(max_val / step_size)))
         slider.setTickPosition(QSlider.TickPosition.TicksBelow)
         slider.setTickInterval(1)
         slider.setSingleStep(1)
         slider.setPageStep(1)
 
         cb.toggled.connect(lambda c: self._toggle(toggle_key, c, False))
-        slider.valueChanged.connect(lambda step: self._slide(toggle_key, val_key, step * 0.5))
+        slider.valueChanged.connect(lambda step: self._slide(toggle_key, val_key, step * step_size))
 
         parent_layout.addWidget(cb)
         parent_layout.addWidget(slider)
@@ -384,6 +397,7 @@ class ControlWindow(QDialog):
             (self.cb_dsp, cfg["dsp_enabled"]),
             (self.cb_adaptive, cfg["adaptive_volume"]),
             (self.cb_bass, cfg["bass_boost"]),
+            (self.cb_sub, cfg["sub_harm_enabled"]),
             (self.cb_voice, cfg["voice_clarity"]),
             (self.cb_width, cfg["width_enabled"]),
         ]
@@ -393,12 +407,18 @@ class ControlWindow(QDialog):
             w.blockSignals(False)
 
         self.cb_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB @ 150 Hz)")
+        self.cb_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}% • 28-115 Hz)")
         self.cb_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB @ 2.8 kHz)")
         self.cb_width.setText(f"Stereo Stage Widening (+{cfg['width_db']:.1f} dB > 350 Hz)")
 
-        for sl, key in [(self.sl_bass, "bass_db"), (self.sl_voice, "voice_db"), (self.sl_width, "width_db")]:
+        for sl, key, step in [
+            (self.sl_bass, "bass_db", 0.5),
+            (self.sl_sub, "sub_harm_pct", 5.0),
+            (self.sl_voice, "voice_db", 0.5),
+            (self.sl_width, "width_db", 0.5),
+        ]:
             sl.blockSignals(True)
-            sl.setValue(int(round(cfg[key] / 0.5)))
+            sl.setValue(int(round(cfg[key] / step)))
             sl.blockSignals(False)
 
     def showEvent(self, event):
@@ -437,6 +457,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_dsp = self._make_toggle("Enable Speaker DSP", "dsp_enabled", force_routing=True)
         self.act_adaptive = self._make_toggle("Volume-Adaptive EQ", "adaptive_volume")
         self.act_bass = self._make_toggle("Bass Warmth", "bass_boost")
+        self.act_sub = self._make_toggle("Sub-Harmonic Bass", "sub_harm_enabled")
         self.act_voice = self._make_toggle("Voice Clarity", "voice_clarity")
         self.act_width = self._make_toggle("Stereo Stage Widening", "width_enabled")
 
@@ -451,7 +472,7 @@ class MacBookDspTray(QSystemTrayIcon):
 
         self.sync_all_ui()
         self.show()
-        QTimer.singleShot(300, lambda: self.controller.sync(force_routing=True))
+        QTimer.singleShot(1200, lambda: self.controller.sync(force_routing=True))
         self.controller.start_listener()
 
     def open_window(self):
@@ -465,10 +486,12 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_dsp.setChecked(cfg["dsp_enabled"])
         self.act_adaptive.setChecked(cfg["adaptive_volume"])
         self.act_bass.setChecked(cfg["bass_boost"])
+        self.act_sub.setChecked(cfg["sub_harm_enabled"])
         self.act_voice.setChecked(cfg["voice_clarity"])
         self.act_width.setChecked(cfg["width_enabled"])
 
         self.act_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB)")
+        self.act_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}%)")
         self.act_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB)")
         self.act_width.setText(f"Stereo Stage Widening (+{cfg['width_db']:.1f} dB)")
         self.window.sync_widgets()
