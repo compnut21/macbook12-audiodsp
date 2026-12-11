@@ -322,10 +322,10 @@ class ControlWindow(QDialog):
         )
         root.addWidget(ctrl_box)
 
-        info_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float • 135 Hz LR4")
-        info_lbl.setStyleSheet("color: palette(mid); font-size: 11px;")
-        info_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(info_lbl)
+        self.info_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
+        self.info_lbl.setStyleSheet("color: palette(mid); font-size: 11px;")
+        self.info_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root.addWidget(self.info_lbl)
 
         btn_row = QHBoxLayout()
         reset_btn = QPushButton("Reset Defaults")
@@ -418,6 +418,8 @@ class MacBookDspTray(QSystemTrayIcon):
         self.icon_active = self._load_icon("macbook12-dsp.svg", "audio-card")
         self.icon_off = self._load_icon("macbook12-dsp-off.svg", "audio-volume-muted")
 
+        self.app.setWindowIcon(self.icon_active)
+        self.window.setWindowIcon(self.icon_active)
         self.setIcon(self.icon_active)
         self.setToolTip(f"MacBook 12 Audio DSP v{APP_VERSION}")
 
@@ -501,6 +503,15 @@ class MacBookDspTray(QSystemTrayIcon):
         self.status_action.setText(status_text)
         self.setToolTip(f"MacBook 12 DSP v{APP_VERSION}: {status_text}")
         self.setIcon(self.icon_active if is_active else self.icon_off)
+        mode = self.controller.mode
+        if mode == "headphones":
+            self.window.info_lbl.setText("CS4208 Analog Headphones • DSP Bypassed")
+        elif mode == "bypassed":
+            self.window.info_lbl.setText("CS4208 4-Channel TDM • DSP Bypassed")
+        elif is_active:
+            self.window.info_lbl.setText("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
+        else:
+            self.window.info_lbl.setText("External Output • DSP Paused")
 
     def quit_app(self):
         self.controller.stop()
