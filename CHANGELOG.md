@@ -3,12 +3,18 @@
 All notable changes to `macbook12-audiodsp` are documented in this file.
 
 ## - 2026-12-10
+### Added
+- **Outer-Edge Stereo Stage Widening (`config/macbook12-dsp.conf`):**
+  - 350 Hz 4th-order Linkwitz-Riley crossover keeping low frequencies centered across all 4 drivers while encoding >350 Hz into Mid (`L+R`) and Side (`L-R`).
+  - Outer-edge spatial emphasis feeding variable Side expansion (`0.0` to `+4.5 dB`) plus a proportional 3.5 kHz Side presence shelf to outer drivers (`FL/FR`) while keeping inner drivers (`RL/RR`) center-anchored.
+- **Persistent DSP Control Window (`src/macbook12_dsp_tray.py`):**
+  - Left-clicking the tray icon opens a Wayland-compatible control window with click-to-tick sliders for Bass Warmth (`0.0–5.0 dB`), Voice Clarity (`0.0–4.0 dB`), and Stereo Stage Widening (`0.0–4.5 dB`), plus a **Reset Defaults** button.
+  - Right-click tray toggles dynamically display active dB amounts and audio format status (`44.1 kHz / 32-bit Float`).
+
+## - 2026-12-10
 ### Documentation
 - Added comprehensive architectural, acoustic, and REW empirical rationale comments across `config/macbook12-dsp.conf`, `config/99-macbook12-clock.conf`, `src/macbook12_dsp_tray.py`, and `manage.sh`.
 - Documented hardware driver dependency (`leifliddy/macbook12-audio-driver`) and native 44.1 kHz CS4208 sample-rate behavior.
-
-### Known Notes for Upcoming Tuning
-- **Lookahead Limiter Release (`lim_L` / `lim_R`):** Sharp sub-bass/808 transients can trigger an audible click with the current `0.08s` release time; slated for smoothing (`~0.22s` release or soft-knee pre-compression) during bass acoustics tuning.
 
 ## - 2026-12-10
 ### Added
