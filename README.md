@@ -50,7 +50,7 @@ The ultra-thin, fanless 12-inch MacBook relies heavily on macOS CoreAudio DSP to
 Clone the repository and run the installer as your **normal user** (`sudo` will be prompted only to install the global PipeWire configs into `/etc/pipewire/pipewire.conf.d/`):
 
 ```bash
-git clone https://github.com
+git clone https://github.com/compnut21/macbook12-audiodsp.git
 cd macbook12-audiodsp
 ./manage.sh -i
 ```
