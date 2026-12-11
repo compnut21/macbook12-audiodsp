@@ -65,7 +65,7 @@ To remove the system-wide PipeWire configs, tray binary, and systemd user servic
 
 ## Roadmap toward `v1.0`
 - [x] `v0.1` System-wide 4-channel acoustic baseline, excursion protection & PyQt6 tray controller
-- [x] `v0.3` Toggleable psychoacoustic sub-harmonic bass synthesis & smoothed limiters
+- [x] `v0.3` Toggleable psychoacoustic sub-harmonic bass synthesis & smoothed limiters *(Known issues: Sub-Harmonic Bass requires excursion retuning; Stereo Stage Widening decoupled pending `v0.4` redesign)*
 - [x] `v0.2` Outer-edge upper-band stereo stage widening & live slider Control Window
 - [ ] Optional gentle multiband dynamics for late-night/low-volume listening
 - [ ] `v1.0` Public release
