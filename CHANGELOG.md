@@ -2,6 +2,19 @@
 
 All notable changes to macbook12-audiodsp are documented in this file.
 
+## v0.3.0 (2026-12-11)
+### Added
+- Mono Psychoacoustic Sub-Harmonic Bass synthesis (28-115 Hz sidechain extraction, 8:1 SC4M dynamic leveling, Chebyshev 2nd-5th harmonic generation, 145-310 Hz LR4 bandpass, and dedicated -3.0 dBFS brickwall limiter).
+- Live Sub-Harmonic Bass toggle and 0%-100% slider in the Control Window and system tray menu, plus expanded slider ceilings across Bass Warmth, Voice Clarity, and Stereo Stage Widening.
+
+### Fixed
+- Smoothed per-channel output lookahead limiter release time from 0.08s to 0.24s to eliminate transient clicking on heavy 808/sub-bass tracks.
+- Improved PipeWire `effect_input.macbook12_dsp` node resolution on startup and PipeWire restarts.
+
+### Known Issues (Scheduled for v0.4)
+- **Stereo Stage Widening:** Currently decoupled/non-functional in `v0.3.0` (UI control retained; scheduled redesign in `v0.4`).
+- **Sub-Harmonic Bass Excursion:** Needs dramatic bandpass & harmonic-gain retuning (`145 Hz` lower bound still induces mechanical excursion on heavy `50–65 Hz` sub-kicks even at low blend percentages).
+
 ## v0.2.1 (2026-12-10)
 ### Changed
 - Applied custom macbook12-dsp.svg window icon and dynamic routing footer to the Control Window.

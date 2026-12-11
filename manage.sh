@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller — v0.1.1
+# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller — v0.3.0
 # ==============================================================================
 # ARCHITECTURE:
 #   - Global PipeWire DSP & Clock configs (`config/*.conf`) are installed
@@ -62,13 +62,15 @@ check_deps() {
   fi
 
   # `-L` is required so `find` follows `/usr/lib64` symlinks on Fedora/Ultramarine
-  if ! find -L /usr/lib /usr/lib64 /usr/local/lib -maxdepth 3 -name "fast_lookahead_limiter_1913.so" 2>/dev/null | grep -q .; then
-    echo "Error: SWH LADSPA limiter plugin (fast_lookahead_limiter_1913.so) not found."
+  for so in fast_lookahead_limiter_1913.so sc4m_1916.so harmonic_gen_1220.so; do
+    if ! find -L /usr/lib /usr/lib64 /usr/local/lib -maxdepth 3 -name "$so" 2>/dev/null | grep -q .; then
+      echo "Error: Required SWH LADSPA plugin ($so) not found."
     echo "  Fedora/Ultramarine: sudo dnf install ladspa-swh-plugins"
     echo "  Debian/Ubuntu:      sudo apt install swh-plugins"
-    echo "  Arch Linux:         sudo pacman -S swh-plugins"
-    exit 1
-  fi
+      echo "  Arch Linux:         sudo pacman -S swh-plugins"
+      exit 1
+    fi
+  done
 
   if ! python3 -c "import PyQt6" 2>/dev/null; then
     echo "Error: PyQt6 is required for the system tray controller."
@@ -128,7 +130,8 @@ install_dsp() {
   fi
 
   systemctl --user daemon-reload
-  systemctl --user enable --now macbook12-dsp.service
+  systemctl --user enable macbook12-dsp.service
+  systemctl --user restart macbook12-dsp.service
   echo "[+] Install complete! System-wide DSP and userspace tray controller are active."
 }
 
