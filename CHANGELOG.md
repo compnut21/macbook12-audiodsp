@@ -3,6 +3,10 @@
 All notable changes to `macbook12-audiodsp` are documented in this file.
 
 ## - 2026-12-10
+### Changed
+- **Control Window Polish (`src/macbook12_dsp_tray.py`):** Applied the custom `macbook12-dsp.svg` window icon and replaced the static footer text with live routing/codec state (`Speakers`, `Headphones`, `Bypassed`, or `External Output`).
+
+## - 2026-12-10
 ### Added
 - **Outer-Edge Stereo Stage Widening (`config/macbook12-dsp.conf`):**
   - 350 Hz 4th-order Linkwitz-Riley crossover keeping low frequencies centered across all 4 drivers while encoding >350 Hz into Mid (`L+R`) and Side (`L-R`).
