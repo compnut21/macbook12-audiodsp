@@ -1,7 +1,25 @@
 #!/usr/bin/env python3
 """
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.1
-Companion Controller for config/macbook12-dsp.conf (v0.1)
+MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.1.1
+Companion Controller for /etc/pipewire/pipewire.conf.d/macbook12-dsp.conf
+
+ARCHITECTURE & DESIGN NOTES:
+  - Runs as a lightweight userspace systemd service (`macbook12-dsp.service`)
+    using PyQt6 QSystemTrayIcon for native KDE Plasma / GNOME AppIndicator integration.
+  - Listens passively to `pactl subscribe` events (~0% idle CPU) instead of polling.
+  - Modulates three transparent (0.0 dB default) biquad nodes (`dyn_gain_*`,
+    `dyn_bass_*`, `dyn_voice_*`) inside the system-wide PipeWire filter-chain via
+    `pw-cli set-param` without interrupting audio playback.
+  - Enforces 100% volume on the underlying ALSA surround-40 hardware sink whenever
+    speaker DSP is active (WirePlumber initializes new surround profiles at 60% /
+    -13.31 dB by default).
+  - Automatically bypasses DSP when headphones are inserted (`analog-output-headphones`)
+    or when an external sink (Bluetooth, AirPlay, USB DAC) becomes the default output.
+
+VERSION HISTORY:
+  - v0.1.0: Initial PyQt6 tray controller, JSON config persistence, volume-adaptive
+            EQ curve, headphone auto-bypass, and 100% hardware sink volume lock.
+  - v0.1.1: Added comprehensive architectural comments and rationale notes.
 """
 
 import json
@@ -15,7 +33,7 @@ from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
-APP_VERSION = "0.1"
+APP_VERSION = "0.1.1"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 FILTER_NODE_DESC = "MacBook 12 Speaker DSP"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
@@ -33,6 +51,11 @@ DEFAULT_CONFIG = {
     "voice_clarity": False,
 }
 
+# Piecewise-linear volume compensation curve:
+#   - 80% is the neutral 0.0 dB reference point.
+#   - Below 80%, `dyn_gain` counteracts PipeWire's steep cubic volume drop-off,
+#     while `dyn_bass` (150 Hz) and `dyn_voice` (2.8 kHz) apply subtle
+#     Fletcher-Munson equal-loudness warmth and speech intelligibility.
 VOLUME_ANCHORS = {
     100: {"dyn_gain": 1.5, "dyn_bass": 0.0, "dyn_voice": 0.5},
     80:  {"dyn_gain": 0.0, "dyn_bass": 0.0, "dyn_voice": 0.0},
@@ -54,6 +77,7 @@ def run_cmd(cmd, check=False):
 
 
 def interpolate_volume(vol_pct):
+    """Linearly interpolate dynamic EQ targets between VOLUME_ANCHORS."""
     vol = max(0.0, min(100.0, vol_pct))
     if vol in VOLUME_ANCHORS:
         return dict(VOLUME_ANCHORS[vol])
@@ -71,6 +95,8 @@ def interpolate_volume(vol_pct):
 
 
 class DspController(QObject):
+    """Manages PipeWire routing, headphone detection, and live EQ modulation."""
+
     state_changed = pyqtSignal(str, bool)
 
     def __init__(self):
@@ -100,6 +126,7 @@ class DspController(QObject):
             pass
 
     def find_filter_node_id(self):
+        """Locate the live PipeWire node ID of the filter-chain graph."""
         out = run_cmd(["pw-cli", "ls", "Node"])
         current_id = None
         for line in out.splitlines():
@@ -111,6 +138,7 @@ class DspController(QObject):
         return None
 
     def get_hw_sink_and_port(self):
+        """Return (hardware_sink_name, active_port) for the CS4208 audio card."""
         out = run_cmd(["pactl", "list", "sinks"])
         cur_sink, port = None, PORT_SPEAKERS
         for line in out.splitlines():
@@ -129,6 +157,7 @@ class DspController(QObject):
                 run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
 
     def apply_eq_params(self, gain_db, bass_db, voice_db):
+        """Push updated gain values to the dynamic biquad nodes via pw-cli."""
         if not self.node_id:
             self.node_id = self.find_filter_node_id()
         if not self.node_id:
@@ -142,6 +171,7 @@ class DspController(QObject):
         try:
             run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
         except subprocess.CalledProcessError:
+            # Node ID may have changed after a PipeWire restart; refresh and retry once.
             self.node_id = self.find_filter_node_id()
             if self.node_id:
                 try:
@@ -150,10 +180,12 @@ class DspController(QObject):
                     pass
 
     def sync(self, force_routing=False):
+        """Reconcile active output routing and dynamic EQ parameters."""
         with self._lock:
             hw_sink, port = self.get_hw_sink_and_port()
             default_sink = run_cmd(["pactl", "get-default-sink"])
 
+            # 1. Headphone jack inserted -> always bypass speaker DSP
             if port == PORT_HEADPHONES and hw_sink:
                 if default_sink != hw_sink:
                     run_cmd(["pactl", "set-default-sink", hw_sink])
@@ -162,6 +194,7 @@ class DspController(QObject):
                 self.state_changed.emit("Headphones Active (DSP Bypassed)", False)
                 return
 
+            # 2. User manually bypassed DSP via tray menu (A/B comparison mode)
             if not self.config["dsp_enabled"]:
                 if hw_sink and default_sink != hw_sink:
                     run_cmd(["pactl", "set-default-sink", hw_sink])
@@ -170,6 +203,8 @@ class DspController(QObject):
                 self.state_changed.emit("Speaker DSP Bypassed", False)
                 return
 
+            # 3. Keep underlying ALSA surround-40 sink unmuted at 100% (0.00 dB)
+            #    because PipeWire/WirePlumber initializes new surround sinks at 60%.
             if hw_sink:
                 run_cmd(["pactl", "set-sink-mute", hw_sink, "0"])
                 run_cmd(["pactl", "set-sink-volume", hw_sink, "100%", "100%", "100%", "100%"])
@@ -181,10 +216,12 @@ class DspController(QObject):
                     default_sink = DSP_SINK_NAME
                 self.mode = "speakers"
 
+            # 4. External output active (Bluetooth / AirPlay / USB DAC) -> pause DSP
             if default_sink != DSP_SINK_NAME:
                 self.state_changed.emit("External Output Active (DSP Paused)", False)
                 return
 
+            # 5. Compute and apply live dynamic EQ offsets
             m = re.search(r"(\d+)%", run_cmd(["pactl", "get-sink-volume", DSP_SINK_NAME]))
             vol = float(m.group(1)) if m else 80.0
 
@@ -202,6 +239,7 @@ class DspController(QObject):
             self.state_changed.emit(f"Speaker DSP Active ({int(vol)}%)", True)
 
     def start_listener(self):
+        """Subscribe to PipeWire/PulseAudio sink and card events in a background thread."""
         def _watch():
             proc = subprocess.Popen(
                 ["pactl", "subscribe"],
@@ -231,11 +269,14 @@ class DspController(QObject):
 
 
 class MacBookDspTray(QSystemTrayIcon):
+    """System tray icon and context menu for live DSP control."""
+
     def __init__(self, app):
         super().__init__()
         self.app = app
         self.controller = DspController()
 
+        # Load custom equalizer SVG assets (falls back to system theme icons if missing)
         self.icon_active = self._load_icon("macbook12-dsp.svg", "audio-card")
         self.icon_off = self._load_icon("macbook12-dsp-off.svg", "audio-volume-muted")
 
@@ -264,6 +305,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.controller.state_changed.connect(self.on_state_changed)
 
         self.show()
+        # Delay initial sync slightly so WirePlumber finishes registering nodes on login
         QTimer.singleShot(300, lambda: self.controller.sync(force_routing=True))
         self.controller.start_listener()
 
@@ -287,6 +329,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.controller.sync(force_routing=force_routing)
 
     def on_tray_click(self, reason):
+        # Open context menu on left-click as well as right-click
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
             self.menu.popup(self.geometry().center())
 

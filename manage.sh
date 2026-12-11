@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
+# ==============================================================================
+# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller — v0.1.1
+# ==============================================================================
+# ARCHITECTURE:
+#   - Global PipeWire DSP & Clock configs (`config/*.conf`) are installed
+#     system-wide into `/etc/pipewire/pipewire.conf.d/` so speaker excursion
+#     protection and 4-channel fan-out apply across all sessions and users.
+#   - Tray controller (`src/macbook12_dsp_tray.py`), SVG icons, and systemd user
+#     service (`systemd/macbook12-dsp.service`) are installed in userspace (`$HOME`).
+#
+# USAGE:
+#   ./manage.sh -i    Install system-wide DSP and userspace tray service
+#   ./manage.sh -u    Uninstall system-wide DSP and userspace tray service
+# ==============================================================================
 set -euo pipefail
 
+# PipeWire and `systemctl --user` belong to the logged-in user session; running the
+# whole script with sudo resolves $HOME to /root and breaks user service setup.
 if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
   echo "Error: Do not run manage.sh with sudo or as root."
   echo "Run ./manage.sh -i as your normal user; sudo will be prompted only for /etc/pipewire."
@@ -45,6 +61,7 @@ check_deps() {
     echo "Warning: WirePlumber $wp_ver detected (0.5.0+ required for modern session rules)."
   fi
 
+  # `-L` is required so `find` follows `/usr/lib64` symlinks on Fedora/Ultramarine
   if ! find -L /usr/lib /usr/lib64 /usr/local/lib -maxdepth 3 -name "fast_lookahead_limiter_1913.so" 2>/dev/null | grep -q .; then
     echo "Error: SWH LADSPA limiter plugin (fast_lookahead_limiter_1913.so) not found."
     echo "  Fedora/Ultramarine: sudo dnf install ladspa-swh-plugins"
@@ -72,7 +89,7 @@ ensure_surround_profile() {
 
   if ! pactl list cards | grep -q "output:analog-surround-40"; then
     echo "Warning: 4-channel speaker profile (output:analog-surround-40) not exposed by kernel."
-    echo "Ensure your kernel includes the MacBook10,1 4-channel snd_hda_intel quirk."
+    echo "Ensure leifliddy/macbook12-audio-driver is installed and active."
     return
   fi
 
@@ -85,12 +102,12 @@ install_dsp() {
   ensure_surround_profile
 
   echo "[*] Installing system-wide PipeWire DSP configuration (requires sudo)..."
+  # Remove any legacy user-level DSP config so PipeWire never loads a duplicate sink
   rm -f "$USER_PW_DIR/macbook12-dsp.conf"
   sudo mkdir -p "$SYS_PW_DIR"
   sudo cp "$REPO_DIR/config/macbook12-dsp.conf" "$SYS_PW_DIR/macbook12-dsp.conf"
   sudo cp "$REPO_DIR/config/99-macbook12-clock.conf" "$SYS_PW_DIR/99-macbook12-clock.conf"
-  sudo chmod 644 "$SYS_PW_DIR/99-macbook12-clock.conf"
-  sudo chmod 644 "$SYS_PW_DIR/macbook12-dsp.conf"
+  sudo chmod 644 "$SYS_PW_DIR/macbook12-dsp.conf" "$SYS_PW_DIR/99-macbook12-clock.conf"
 
   echo "[*] Installing userspace tray controller and systemd user unit..."
   mkdir -p "$BIN_DIR" "$ICON_DIR" "$SYSTEMD_DIR"
@@ -98,6 +115,7 @@ install_dsp() {
   install -m 755 "$REPO_DIR/src/macbook12_dsp_tray.py" "$BIN_DIR/macbook12-dsp-tray"
   cp "$REPO_DIR/systemd/macbook12-dsp.service" "$SYSTEMD_DIR/"
 
+  # Clear WirePlumber's cached default node so it immediately selects `effect_input.macbook12_dsp`
   rm -f "$HOME/.local/state/wireplumber/default-nodes"
   echo "[*] Restarting PipeWire and starting tray service..."
   systemctl --user restart pipewire pipewire-pulse wireplumber
