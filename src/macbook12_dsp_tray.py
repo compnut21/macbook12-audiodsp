@@ -43,7 +43,7 @@ from PyQt6.QtWidgets import (
     QVBoxLayout,
 )
 
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.3.1"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 FILTER_NODE_DESC = "MacBook 12 Speaker DSP"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
@@ -178,14 +178,17 @@ class DspController(QObject):
         if not self.node_id:
             return
 
-        sub_lin = max(0.0, min(1.0, sub_harm_pct / 100.0))
+        sub_lin = ((max(0.0, min(100.0, sub_harm_pct)) / 100.0) ** 1.35) * 0.48
+        side_g = 0.85 * (max(0.0, min(7.5, width_db)) / 7.5)
 
         params = (
             f'"dyn_gain_L:Gain" {gain_db:.3f} "dyn_gain_R:Gain" {gain_db:.3f} '
             f'"dyn_bass_L:Gain" {bass_db:.3f} "dyn_bass_R:Gain" {bass_db:.3f} '
             f'"dyn_voice_L:Gain" {voice_db:.3f} "dyn_voice_R:Gain" {voice_db:.3f} '
             f'"sum_FL:Gain 2" {sub_lin:.4f} "sum_FR:Gain 2" {sub_lin:.4f} '
-            f'"sum_RL:Gain 2" {sub_lin:.4f} "sum_RR:Gain 2" {sub_lin:.4f}'
+            f'"sum_RL:Gain 2" {sub_lin:.4f} "sum_RR:Gain 2" {sub_lin:.4f} '
+            f'"sum_FL:Gain 3" {side_g:.4f} "sum_FR:Gain 3" {-side_g:.4f} '
+            f'"sum_RL:Gain 3" {side_g * 0.25:.4f} "sum_RR:Gain 3" {-side_g * 0.25:.4f}'
         )
         try:
             run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
