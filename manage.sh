@@ -130,7 +130,8 @@ install_dsp() {
   fi
 
   systemctl --user daemon-reload
-  systemctl --user enable --now macbook12-dsp.service
+  systemctl --user enable macbook12-dsp.service
+  systemctl --user restart macbook12-dsp.service
   echo "[+] Install complete! System-wide DSP and userspace tray controller are active."
 }
 

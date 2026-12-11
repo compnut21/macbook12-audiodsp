@@ -174,23 +174,18 @@ class DspController(QObject):
                 run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
 
     def apply_dsp_params(self, gain_db, bass_db, voice_db, sub_harm_pct, width_db):
-        if not self.node_id:
-            self.node_id = self.find_filter_node_id()
+        self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
 
         sub_lin = max(0.0, min(1.0, sub_harm_pct / 100.0))
-        side_lin = 10.0 ** (width_db / 20.0)
-        side_air_db = min(2.5, (width_db / 4.5) * 1.5)
 
         params = (
             f'"dyn_gain_L:Gain" {gain_db:.3f} "dyn_gain_R:Gain" {gain_db:.3f} '
             f'"dyn_bass_L:Gain" {bass_db:.3f} "dyn_bass_R:Gain" {bass_db:.3f} '
             f'"dyn_voice_L:Gain" {voice_db:.3f} "dyn_voice_R:Gain" {voice_db:.3f} '
-            f'"sum_FL:Gain 4" {sub_lin:.4f} "sum_FR:Gain 4" {sub_lin:.4f} '
-            f'"sum_RL:Gain 4" {sub_lin:.4f} "sum_RR:Gain 4" {sub_lin:.4f} '
-            f'"sum_FL:Gain 3" {side_lin:.4f} "sum_FR:Gain 3" {-side_lin:.4f} '
-            f'"wid_air_S:Gain" {side_air_db:.3f}'
+            f'"sum_FL:Gain 2" {sub_lin:.4f} "sum_FR:Gain 2" {sub_lin:.4f} '
+            f'"sum_RL:Gain 2" {sub_lin:.4f} "sum_RR:Gain 2" {sub_lin:.4f}'
         )
         try:
             run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
@@ -258,25 +253,30 @@ class DspController(QObject):
 
     def start_listener(self):
         def _watch():
-            proc = subprocess.Popen(
-                ["pactl", "subscribe"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                bufsize=1,
-            )
-            try:
-                for line in proc.stdout:
-                    if self._stop_event.is_set():
-                        break
-                    if "on sink" in line:
-                        routing = ("new" in line or "remove" in line)
-                        self.sync(force_routing=routing)
-                    elif "on card" in line or "on server" in line:
-                        self.node_id = None
-                        self.sync(force_routing=True)
-            finally:
-                proc.terminate()
+            while not self._stop_event.is_set():
+                proc = subprocess.Popen(
+                    ["pactl", "subscribe"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                    bufsize=1,
+                )
+                try:
+                    for line in proc.stdout:
+                        if self._stop_event.is_set():
+                            break
+                        if "on sink" in line:
+                            routing = ("new" in line or "remove" in line)
+                            self.sync(force_routing=routing)
+                        elif "on card" in line or "on server" in line:
+                            self.node_id = None
+                            self.sync(force_routing=True)
+                finally:
+                    proc.terminate()
+                if not self._stop_event.is_set():
+                    self.node_id = None
+                    self._stop_event.wait(1.0)
+                    self.sync(force_routing=True)
 
         t = threading.Thread(target=_watch, daemon=True)
         t.start()
