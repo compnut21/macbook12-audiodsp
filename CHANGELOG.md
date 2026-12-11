@@ -12,7 +12,7 @@ All notable changes to macbook12-audiodsp are documented in this file.
 - Improved PipeWire `effect_input.macbook12_dsp` node resolution on startup and PipeWire restarts.
 
 ### Known Issues (Scheduled for v0.4)
-- **Stereo Stage Widening:** Currently decoupled/non-functional in `v0.3.0` (UI control retained; scheduled for crosstalk-cancellation / Mid-Side redesign in `v0.4`).
+- **Stereo Stage Widening:** Currently decoupled/non-functional in `v0.3.0` (UI control retained; scheduled redesign in `v0.4`).
 - **Sub-Harmonic Bass Excursion:** Needs dramatic bandpass & harmonic-gain retuning (`145 Hz` lower bound still induces mechanical excursion on heavy `50–65 Hz` sub-kicks even at low blend percentages).
 
 ## v0.2.1 (2026-12-10)
