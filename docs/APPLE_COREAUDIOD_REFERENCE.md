@@ -44,12 +44,13 @@ Stereo Input (2ch: L, R)
 
 Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 
-| Volume Anchor | Band 0 HPF (Hz) | Band 1 Low-Shelf (`Q=2.0`) | Band 2 Bell | Band 5 High-Shelf | Band 6 Low Bell (`Q=1.45`) | Combined Low Lift (dB) |
+| Volume Anchor | Band 0 HPF | Band 1 Low-Shelf (`Q=2.0`) | Band 2 Bell | Band 5 High-Shelf | Band 6 Low Bell (`Q=1.45`) | Combined Low Lift |
+
 | :--- | ---: | :--- | :--- | :--- | :--- | ---: |
-| **6.2%** (Whisper) | 55.00 | 200.00 Hz (**+13.00 dB**) | OFF | 8000.00 Hz (+8.00 dB) | 100.00 Hz (**+3.00 dB**) | **+16.00** |
-| **31.2%** (Low) | 55.00 | 120.00 Hz (**+4.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+3.00 dB) | 100.00 Hz (**+2.50 dB**) | **+6.50** |
-| **56.2%** (Medium) | 55.00 | 100.00 Hz (**+3.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+1.50 dB) | 100.00 Hz (**+1.50 dB**) | **+4.50** |
-| **81.2%** (Loud) | 70.00 | 100.00 Hz (-4.00 dB) | 230.00 Hz (-1.50 dB) | 8000.00 Hz (-3.00 dB) | 115.00 Hz (-2.00 dB) | -6.00 |
+| **6.2%** (Whisper) | 55.00 Hz | 200.00 Hz (**+13.00 dB**) | OFF | 8000.00 Hz (+8.00 dB) | 100.00 Hz (**+3.00 dB**) | **+16.00 dB** |
+| **31.2%** (Low) | 55.00 Hz | 120.00 Hz (**+4.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+3.00 dB) | 100.00 Hz (**+2.50 dB**) | **+6.50 dB** |
+| **56.2%** (Medium) | 55.00 Hz | 100.00 Hz (**+3.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+1.50 dB) | 100.00 Hz (**+1.50 dB**) | **+4.50 dB** |
+| **81.2%** (Loud) | 70.00 Hz | 100.00 Hz (-4.00 dB) | 230.00 Hz (-1.50 dB) | 8000.00 Hz (-3.00 dB) | 115.00 Hz (-2.00 dB) | -6.00 dB |
 
 ---
 
@@ -61,75 +62,75 @@ Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 
 ### Pre-Volume Corrective EQ (`Tone1`)
 
-| Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
+| Band | Filter Type | Frequency | Q | Gain |
 | :--- | :--- | ---: | ---: | ---: |
-| 1 | Low-Pass | 55.00 | 1.000 | +0.00 |
+| 1 | Low-Pass | 55.00 Hz | 1.000 | +0.00 dB |
 
 ### Post-Volume Loudness Contour EQ (`Tone2`)
 
-| Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
+| Band | Filter Type | Frequency | Q | Gain |
 | :--- | :--- | ---: | ---: | ---: |
-| 1 | Peaking (Bell) | 3119.27 | 1.190 | +2.12 |
-| 2 | Peaking (Bell) | 148.99 | 2.039 | -2.03 |
-| 3 | Peaking (Bell) | 411.17 | 2.000 | +2.50 |
-| 4 | Peaking (Bell) | 298.96 | 2.275 | -3.24 |
-| 5 | Peaking (Bell) | 13351.23 | 3.244 | -2.00 |
-| 6 | Peaking (Bell) | 8320.31 | 2.647 | -1.50 |
-| ~~7–12~~ | ~~Peaking *(Disabled)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28~~ |
+| 1 | Peaking (Bell) | 3119.27 Hz | 1.190 | +2.12 dB |
+| 2 | Peaking (Bell) | 148.99 Hz | 2.039 | -2.03 dB |
+| 3 | Peaking (Bell) | 411.17 Hz | 2.000 | +2.50 dB |
+| 4 | Peaking (Bell) | 298.96 Hz | 2.275 | -3.24 dB |
+| 5 | Peaking (Bell) | 13351.23 Hz | 3.244 | -2.00 dB |
+| 6 | Peaking (Bell) | 8320.31 Hz | 2.647 | -1.50 dB |
+| ~~7–12~~ | ~~Peaking *(Disabled)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296 Hz~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28 dB~~ |
 
 ### Per-Channel Driver Corrective EQ (`Tone3`)
 Grouped by physical driver (retaining original preset slot numbers). Left and right enclosures use distinct corrective curves to compensate for asymmetric internal chassis volumes (logic board vs. battery placement):
 
-| Slot | Target Channel | Filter Type | Frequency (Hz) | Q | Gain (dB) |
+| Slot | Target Channel | Filter Type | Frequency | Q | Gain |
 | :--- | :--- | :--- | ---: | ---: | ---: |
-| 25 | `FL (Ch0)` | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
-| 22 | `FL (Ch0)` | Peaking (Bell) | 1750.00 | 1.850 | -13.20 |
-| 23 | `FL (Ch0)` | Peaking (Bell) | 3450.00 | 2.829 | -8.94 |
-| 21 | `FL (Ch0)` | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
-| 24 | `FL (Ch0)` | Peaking (Bell) | 5450.00 | 3.592 | -4.50 |
-| 20 | `FL (Ch0)` | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
-| 31 | `FR (Ch1)` | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
-| 30 | `FR (Ch1)` | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
-| 28 | `FR (Ch1)` | Peaking (Bell) | 4325.34 | 1.910 | -11.95 |
-| 29 | `FR (Ch1)` | Peaking (Bell) | 10900.00 | 3.000 | -6.50 |
-| 8 | `RL (Ch2)` | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
-| 6 | `RL (Ch2)` | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
-| 9 | `RL (Ch2)` | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
-| 7 | `RL (Ch2)` | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
-| 10 | `RL (Ch2)` | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
-| 12 | `RL (Ch2)` | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
-| 11 | `RL (Ch2)` | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
-| 15 | `RR (Ch3)` | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
-| 14 | `RR (Ch3)` | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
-| 18 | `RR (Ch3)` | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
-| 26 | `RR (Ch3)` | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
-| 17 | `RR (Ch3)` | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
-| 13 | `RR (Ch3)` | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
-| 5 | `RR (Ch3)` | High-Pass | 2120.00 | 0.620 | +0.00 |
-| 19 | `RR (Ch3)` | Low-Pass | 2360.00 | 0.450 | +0.00 |
-| 27 | `RR (Ch3)` | Low-Pass | 2430.00 | 3.000 | +0.00 |
-| ~~1~~ | ~~None *(Disabled)*~~ | ~~Notch~~ | ~~1006.58~~ | ~~671.053~~ | ~~-2.66~~ |
-| ~~2–4~~ | ~~All 4 Channels *(Bypassed)*~~ | ~~LPF / HPF~~ | ~~49.68 / 18000 / 2000~~ | ~~19.5–11098~~ | ~~+0.00~~ |
-| ~~16~~ | ~~`RL/RR (Ch2–3, Disabled)`~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
+| 25 | `FL (Ch0)` | Peaking (Bell) | 472.00 Hz | 3.556 | +5.50 dB |
+| 22 | `FL (Ch0)` | Peaking (Bell) | 1750.00 Hz | 1.850 | -13.20 dB |
+| 23 | `FL (Ch0)` | Peaking (Bell) | 3450.00 Hz | 2.829 | -8.94 dB |
+| 21 | `FL (Ch0)` | Peaking (Bell) | 4297.00 Hz | 2.836 | +8.24 dB |
+| 24 | `FL (Ch0)` | Peaking (Bell) | 5450.00 Hz | 3.592 | -4.50 dB |
+| 20 | `FL (Ch0)` | Peaking (Bell) | 9250.00 Hz | 2.376 | -8.12 dB |
+| 31 | `FR (Ch1)` | Peaking (Bell) | 3070.00 Hz | 2.468 | -2.83 dB |
+| 30 | `FR (Ch1)` | Peaking (Bell) | 3500.00 Hz | 3.000 | +3.30 dB |
+| 28 | `FR (Ch1)` | Peaking (Bell) | 4325.34 Hz | 1.910 | -11.95 dB |
+| 29 | `FR (Ch1)` | Peaking (Bell) | 10900.00 Hz | 3.000 | -6.50 dB |
+| 8 | `RL (Ch2)` | Peaking (Bell) | 355.00 Hz | 1.039 | +2.64 dB |
+| 6 | `RL (Ch2)` | Peaking (Bell) | 375.00 Hz | 2.848 | +7.33 dB |
+| 9 | `RL (Ch2)` | Peaking (Bell) | 580.00 Hz | 1.535 | -4.04 dB |
+| 7 | `RL (Ch2)` | Peaking (Bell) | 714.00 Hz | 2.500 | +7.25 dB |
+| 10 | `RL (Ch2)` | Peaking (Bell) | 810.00 Hz | 2.268 | -3.02 dB |
+| 12 | `RL (Ch2)` | Peaking (Bell) | 950.00 Hz | 3.039 | -16.61 dB |
+| 11 | `RL (Ch2)` | Peaking (Bell) | 1000.00 Hz | 0.620 | -10.26 dB |
+| 15 | `RR (Ch3)` | Peaking (Bell) | 120.00 Hz | 2.200 | -1.45 dB |
+| 14 | `RR (Ch3)` | Peaking (Bell) | 437.00 Hz | 1.220 | +6.17 dB |
+| 18 | `RR (Ch3)` | Peaking (Bell) | 650.00 Hz | 2.756 | -20.53 dB |
+| 26 | `RR (Ch3)` | Peaking (Bell) | 730.00 Hz | 3.421 | +3.50 dB |
+| 17 | `RR (Ch3)` | Peaking (Bell) | 1120.00 Hz | 1.612 | +9.06 dB |
+| 13 | `RR (Ch3)` | Peaking (Bell) | 2000.00 Hz | 1.640 | -11.30 dB |
+| 5 | `RR (Ch3)` | High-Pass | 2120.00 Hz | 0.620 | +0.00 dB |
+| 19 | `RR (Ch3)` | Low-Pass | 2360.00 Hz | 0.450 | +0.00 dB |
+| 27 | `RR (Ch3)` | Low-Pass | 2430.00 Hz | 3.000 | +0.00 dB |
+| ~~1~~ | ~~None *(Disabled)*~~ | ~~Notch~~ | ~~1006.58 Hz~~ | ~~671.053~~ | ~~-2.66 dB~~ |
+| ~~2–4~~ | ~~All 4 Channels *(Bypassed)*~~ | ~~LPF / HPF~~ | ~~49.68 / 18000 / 2000 Hz~~ | ~~19.5–11098~~ | ~~+0.00 dB~~ |
+| ~~16~~ | ~~`RL/RR (Ch2–3, Disabled)`~~ | ~~Peaking (Bell)~~ | ~~250.00 Hz~~ | ~~2.100~~ | ~~+3.06 dB~~ |
 
 ### 4-Band Dynamic Compressor (`Comp`)
 - **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.8140 Hz` | **Master Output Trim:** `-3.00 dB`
 
-| Band | Frequency Range (Hz) | Threshold (dBFS) | Ratio | Makeup Gain (dB) |
+| Band | Frequency Range | Threshold | Ratio | Makeup Gain |
 | :--- | :--- | ---: | ---: | ---: |
-| Band 1 (Low) | < 180.1849 | -22.4602 | 3.4:1 | **+3.00** |
-| Band 2 (Low-Mid) | 180.1849 – 1147.3245 | -15.8771 | 2.8:1 | +0.00 |
-| Band 3 (Presence) | 1147.3245 – 6794.8140 | -15.0397 | 1.6:1 | **+1.10** |
-| Band 4 (Air) | > 6794.8140 | -15.1330 | 1.8:1 | **+1.00** |
+| Band 1 (Low) | < 180.1849 Hz | -22.4602 dBFS | 3.4:1 | **+3.00 dB** |
+| Band 2 (Low-Mid) | 180.1849 – 1147.3245 Hz | -15.8771 dBFS | 2.8:1 | +0.00 dB |
+| Band 3 (Presence) | 1147.3245 – 6794.8140 Hz | -15.0397 dBFS | 1.6:1 | **+1.10 dB** |
+| Band 4 (Air) | > 6794.8140 Hz | -15.1330 dBFS | 1.8:1 | **+1.00 dB** |
 
 ### Anti-Rattle Low-End Limiter (`Buzz` on `RL / RR`)
 Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) with a `22.4240 ms` envelope time constant (`5` sub-bands; upper split references at `1282.97`, `1636.31`, `3308.89`, `4925.60`, and `10000.00 Hz`):
 
-| Sub-Band | Center / Cutoff (Hz) | Threshold (dBFS) | Ratio |
+| Sub-Band | Center / Cutoff | Threshold | Ratio |
 | :--- | ---: | ---: | ---: |
-| Low-Excursion Guard | 93.7456 | -6.1823 | 7.57:1 |
-| Mid-Bass Guard | 121.0719 | -8.1571 | 1.46:1 |
-| Upper-Bass Guard | 186.1645 | -8.7953 | 1.00:1 |
+| Low-Excursion Guard | 93.7456 Hz | -6.1823 dBFS | 7.57:1 |
+| Mid-Bass Guard | 121.0719 Hz | -8.1571 dBFS | 1.46:1 |
+| Upper-Bass Guard | 186.1645 Hz | -8.7953 dBFS | 1.00:1 |
 
 ### Driver Protection & Time Alignment (`SpeakerProtect` & `Delay` — post-`ControlFreakLF/HF`)
 - **Woofer Pair (`LF` / `RL, RR`):** Voice-coil thermal limit `115.0°C` (`w[42]`), driver resonance `f0 = 391.0 Hz` (`w[16]`), protection thresholds `5.5` (`w[14]`) / `76.0` (`w[18]`).
@@ -158,8 +159,8 @@ Hardware Capture (3ch CoreAudio Stream: Ch0=Mic1, Ch1=Mic2, Ch2=Software Ref)
 
 ### Mic Analytical Corrective EQ (`ToneMeister`)
 
-| Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
+| Band | Filter Type | Frequency | Q | Gain |
 | :--- | :--- | ---: | ---: | ---: |
-| ~~1~~ | ~~Low-Pass *(Bypassed `Q = 666.667`)*~~ | ~~40.00~~ | ~~666.667~~ | ~~+0.00~~ |
-| 2 | Shelf (`type = 11`) | 110.00 | 0.707 | +3.00 |
-| 3 | Peaking (Bell) | 18500.00 | 1.410 | -22.00 |
+| ~~1~~ | ~~Low-Pass *(Bypassed `Q = 666.667`)*~~ | ~~40.00 Hz~~ | ~~666.667~~ | ~~+0.00 dB~~ |
+| 2 | Shelf (`type = 11`) | 110.00 Hz | 0.707 | +3.00 dB |
+| 3 | Peaking (Bell) | 18500.00 Hz | 1.410 | -22.00 dB |
