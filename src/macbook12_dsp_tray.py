@@ -85,6 +85,7 @@ DEFAULT_CONFIG = {
     "mic_lim_enabled": False,
     "mic_lvl_thr": -20.0,
     "mic_pk_thr": -12.0,
+    "mic_pre_db": 0.0,
     "mic_gain_db": 0.0,
     "active_profile": "Apple-Like",
     **PRESETS["Apple-Like"],
@@ -328,9 +329,10 @@ class DspController(QObject):
         lim_on = bool(self.config.get("mic_lim_enabled", False))
         lvl_thr = float(self.config.get("mic_lvl_thr", -20.0))
         pk_thr = float(self.config.get("mic_pk_thr", -12.0))
+        pre_lin = 10.0 ** (max(0.0, float(self.config.get("mic_pre_db", 0.0))) / 20.0)
         out_lin = 10.0 ** (max(0.0, float(self.config.get("mic_gain_db", 0.0))) / 20.0)
         p_str = (
-            f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} '
+            f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} "mic_pre_FL:Gain 1" {pre_lin:.4f} "mic_pre_FR:Gain 1" {pre_lin:.4f} '
             f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
             f'"mic_tm_lo:Gain" {3.0 if tm_lo else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_hi else 0.0:.2f} '
             f'"mic_eq_lo:Freq" {flo:.1f} "mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Freq" {fmid:.1f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Freq" {fhi:.1f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
@@ -605,6 +607,46 @@ class WheelFader(ClickSlider):
 class MicMeter(QWidget):
     def __init__(self):
         super().__init__()
+        self.rms_db, self.pk_db, self.hold_db, self._hold_ticks = -60.0, -60.0, -60.0, 0
+        self.setFixedHeight(16)
+
+    def set_levels(self, rms_db, pk_db):
+        self.rms_db = max(-60.0, min(0.0, rms_db))
+        self.pk_db = max(-60.0, min(0.0, pk_db))
+        if self.pk_db >= self.hold_db or self._hold_ticks <= 0:
+            self.hold_db = self.pk_db
+            self._hold_ticks = 30
+        else:
+            self._hold_ticks -= 1
+            self.hold_db = max(self.pk_db, self.hold_db - 0.8)
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width() - 108, self.height() - 2
+        p.fillRect(0, 1, w, h, QColor("#171a21"))
+        rw = int(w * ((self.rms_db + 60.0) / 60.0))
+        if rw > 0:
+            g = QLinearGradient(0, 0, w, 0)
+            g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
+            p.fillRect(0, 1, rw, h, g)
+        if self.hold_db > -59.5:
+            hx = min(w - 2, max(0, int(w * ((self.hold_db + 60.0) / 60.0))))
+            p.fillRect(hx, 1, 2, h, QColor("#f8fafc"))
+        p.setPen(QColor("#94a3b8")); p.setFont(QFont("Sans", 7))
+        p.drawText(w + 4, 0, 104, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"RMS {self.rms_db:.0f} | Pk {self.hold_db:.0f} dB")
+
+class WheelFader(ClickSlider):
+    def __init__(self, on_wheel_q):
+        super().__init__(Qt.Orientation.Vertical)
+        self._on_wheel_q = on_wheel_q
+    def wheelEvent(self, e):
+        self._on_wheel_q(0.15 if e.angleDelta().y() > 0 else -0.15)
+        e.accept()
+
+class MicMeter(QWidget):
+    def __init__(self):
+        super().__init__()
         self.db = -60.0
         self.setFixedHeight(14)
 
@@ -688,7 +730,7 @@ class MicCanvas(QWidget):
         p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • {'Shelf' if self.sel == 2 else f'Q {sq:.2f}'}")
 
 class ControlWindow(QDialog):
-    mic_level = pyqtSignal(float)
+    mic_level = pyqtSignal(float, float)
 
     def __init__(self, ctrl, on_sync):
         super().__init__()
@@ -801,12 +843,14 @@ class ControlWindow(QDialog):
         self.cb_tm_hi = QCheckBox("Ultrasonic Notch (18.5 kHz -22 dB)")
         self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
-        lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi); lm.addStretch(); lm.addWidget(b_mrst)
+        lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
+        self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db")
+        lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
-        self.mic_level.connect(self.mic_meter.set_db)
+        self.mic_level.connect(self.mic_meter.set_levels)
         r_dl = QHBoxLayout(); r_dl.setSpacing(14)
         self.cb_mlvl = QCheckBox("Leveler (2.5:1 RMS)"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
         self.cb_mlim = QCheckBox("Peak Limiter (6:1)"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
@@ -891,8 +935,10 @@ class ControlWindow(QDialog):
                     buf = p.stdout.read(640)
                     if not buf:
                         break
-                    pk = max(abs(int.from_bytes(buf[i:i+2], "little", signed=True)) for i in range(0, len(buf) - 1, 2)) / 32768.0
-                    self.mic_level.emit(20.0 * math.log10(max(1e-3, pk)))
+                    samples = [int.from_bytes(buf[i:i+2], "little", signed=True) / 32768.0 for i in range(0, len(buf) - 1, 2)]
+                    pk = max(abs(x) for x in samples)
+                    rms = math.sqrt(sum(x * x for x in samples) / max(1, len(samples)))
+                    self.mic_level.emit(20.0 * math.log10(max(1e-3, rms)), 20.0 * math.log10(max(1e-3, pk)))
             finally:
                 p.terminate(); self._meter_proc = None
         threading.Thread(target=_run, daemon=True).start()
@@ -901,7 +947,7 @@ class ControlWindow(QDialog):
         self._meter_stop.set()
         if self._meter_proc:
             self._meter_proc.terminate(); self._meter_proc = None
-        self.mic_meter.set_db(-60.0)
+        self.mic_meter.set_levels(-60.0, -60.0)
 
     def _on_tab_change(self, idx):
         if self.isVisible() and idx == 2:
@@ -953,7 +999,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_pre_db", 0.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
@@ -1006,8 +1052,9 @@ class ControlWindow(QDialog):
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
         self.lbl_mlvl_thr.setText(f"Leveler Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
         self.lbl_mpk_thr.setText(f"Limiter Ceiling ({c.get('mic_pk_thr', -12.0):.0f} dB)")
+        self.lbl_mpre.setText(f"Pre-Gain (+{c.get('mic_pre_db', 0.0):.1f} dB)")
         self.lbl_mgain.setText(f"Output Gain (+{c.get('mic_gain_db', 0.0):.1f} dB)")
-        for sl, val in [(self.sl_mlvl_thr, int(round(c.get("mic_lvl_thr", -20.0)))), (self.sl_mpk_thr, int(round(c.get("mic_pk_thr", -12.0)))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
+        for sl, val in [(self.sl_mpre, int(round(c.get("mic_pre_db", 0.0) * 10))), (self.sl_mlvl_thr, int(round(c.get("mic_lvl_thr", -20.0)))), (self.sl_mpk_thr, int(round(c.get("mic_pk_thr", -12.0)))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
         self.mic_canvas.update()
         self.cb_profile.blockSignals(True); self.cb_profile.setCurrentText(c["active_profile"]); self.cb_profile.blockSignals(False)
