@@ -814,7 +814,7 @@ class ControlWindow(QDialog):
         c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -18, -3, 1.0, "mic_pk_thr")
         r_thr.addLayout(c_lthr, 1); r_thr.addLayout(c_pthr, 1); rm.addLayout(r_thr)
 
-        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Boost", 0, 180, 0.1, "mic_gain_db")
+        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db")
         rm.addStretch(); cm.addLayout(lm, 2); cm.addWidget(_vline()); cm.addLayout(rm, 5)
         self.tabs.addTab(t_mic, "Microphone")
 
@@ -878,11 +878,11 @@ class ControlWindow(QDialog):
         self._meter_stop.clear()
         def _run():
             src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
-            p = subprocess.Popen(["parec", f"--device={src}", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=40"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            p = subprocess.Popen(["pw-cat", "--record", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self._meter_proc = p
             try:
                 while not self._meter_stop.is_set():
-                    buf = p.stdout.read1(1280)
+                    buf = p.stdout.read1(640)
                     if not buf:
                         break
                     pk = max(abs(int.from_bytes(buf[i:i+2], "little", signed=True)) for i in range(0, len(buf) - 1, 2)) / 32768.0
@@ -1001,7 +1001,7 @@ class ControlWindow(QDialog):
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
         self.lbl_mlvl_thr.setText(f"Leveler Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
         self.lbl_mpk_thr.setText(f"Limiter Ceiling ({c.get('mic_pk_thr', -12.0):.0f} dB)")
-        self.lbl_mgain.setText(f"Output Boost (+{c.get('mic_gain_db', 0.0):.1f} dB)")
+        self.lbl_mgain.setText(f"Output Gain (+{c.get('mic_gain_db', 0.0):.1f} dB)")
         for sl, val in [(self.sl_mlvl_thr, int(round(c.get("mic_lvl_thr", -20.0)))), (self.sl_mpk_thr, int(round(c.get("mic_pk_thr", -12.0)))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
         self.mic_canvas.update()
