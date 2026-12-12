@@ -2,6 +2,13 @@
 
 All notable changes to macbook12-audiodsp are documented in this file.
 
+## v0.4.0 (2026-12-11)
+### Added
+- **Clean-Slate 4-Channel `D20` PipeWire Graph (`config/macbook12-dsp.conf`):** Rebuilt signal chain around Apple's `D20` architecture (`RMS Normalizer` -> `VirtBass` + `Sub-Harmonic` exciters -> `Unibody + VarEQ + 8-Band ISO EQ` -> `4-Band LR4 Compressor` -> `4-Channel FL | RL — RR | FR Spatial Matrix` -> `Post-Dynamics In-DSP Master Volume` -> `-1.5 dBFS` brickwall limiters).
+- **Post-Dynamics In-DSP Master Volume (`monitor.channel-volumes = false`):** Keeps pre-DSP input locked at `0 dBFS` so compressors and harmonic exciters never starve at low volume while native keyboard OSD volume scales post-dynamics output smoothly.
+- **4-Tab Hybrid Control Window (`src/macbook12_dsp_tray.py`):** Reorganized UI into **General** (`Adaptive Loudness`, `Adaptive Bass Cutoff`, `Multiband Dynamics` `Normal`/`Midnight`, `RMS Loudness Normalizer`, `4-Channel Array Imaging`), **Effects** (`Virtual Bass`, `Sub-Harmonic Synthesis`, `Vocal / Dialogue Clarity`, `High-Frequency Air`), **Equalizer** (8-band vertical ISO graphic EQ with `Smooth Curve` & `±1 dB` shelf utilities), and **Advanced** (live 1-second telemetry inspector).
+- **7 Sound Profiles:** Added `Apple-Like` (default), `Music`, `Movie`, `Broadcast`, `Workstation`, and writable `User 1` / `User 2` custom profile slots.
+
 ## v0.3.1 (2026-12-11)
 ### Fixed
 - **Sub-Harmonic Bass Excursion:** Raised sidechain upper bandpass to `190–330 Hz` (`-9.5 dBFS` limit, exponential `0.48` max blend) to eliminate mechanical excursion on heavy `50–65 Hz` sub-kicks.

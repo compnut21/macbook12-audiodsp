@@ -1,22 +1,8 @@
 #!/usr/bin/env python3
 """
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.3.1
-Companion Controller for /etc/pipewire/pipewire.conf.d/macbook12-dsp.conf
-
-ARCHITECTURE & VERSION HISTORY:
-  - Right-click tray menu provides quick toggles that dynamically display the
-    configured dB amounts and audio stream format (44.1 kHz / 32-bit Float).
-  - Left-clicking the tray icon opens a persistent Wayland-compatible Control
-    Window with click-to-tick dB sliders (zero background polling overhead).
-  - v0.1.0: Initial PyQt6 tray controller, JSON config persistence, volume-adaptive
-            EQ curve, headphone auto-bypass, and 100% hardware sink volume lock.
-  - v0.1.1: Added comprehensive architectural comments and rationale notes.
-  - v0.2.0: Added persistent Control Window with click-to-tick dB sliders (Bass,
-            Voice, Stereo Width), dynamic tray labels, and Outer-Edge 350 Hz
-            Mid-Side stereo stage widening controls.
-  - v0.3.0: Added mono 28-115 Hz psychoacoustic sub-harmonic bass synthesis
-            (SC4M compressor + Chebyshev harmonicGen + -3 dBFS sidechain limiter),
-            expanded slider ranges for future presets, and smoothed output limiters.
+MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller — v0.4.0
+Clean-slate Apple D20-inspired 4-channel DSP (FL | RL -- RR | FR), post-dynamics
+In-DSP Master Volume, VarEQ sliding HPF, 4-band dynamics, & 5-Tab Hybrid UI.
 """
 
 import json
@@ -29,23 +15,13 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import (
-    QApplication,
-    QCheckBox,
-    QDialog,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QMenu,
-    QPushButton,
-    QSlider,
-    QSystemTrayIcon,
-    QVBoxLayout,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout,
+    QLabel, QListWidget, QMenu, QPushButton, QRadioButton, QSlider, QStackedWidget,
+    QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
 )
 
-APP_VERSION = "0.3.1"
+APP_VERSION = "0.4.0"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
-FILTER_NODE_DESC = "MacBook 12 Speaker DSP"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
 PORT_SPEAKERS = "analog-output-speaker"
 PORT_HEADPHONES = "analog-output-headphones"
@@ -54,29 +30,55 @@ CONFIG_DIR = Path.home() / ".config" / "macbook12-dsp"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 ICON_DIR = Path.home() / ".local" / "share" / "macbook12-dsp" / "assets"
 
+ISO_FREQS = [125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+STATIC_PROFILES = ["Apple-Like", "Music", "Movie", "Broadcast", "Workstation"]
+ALL_PROFILES = STATIC_PROFILES + ["User 1", "User 2"]
+
+PRESETS = {
+    "Apple-Like": {
+        "vareq_enabled": True, "sliding_hpf": True, "width_enabled": True,
+        "width_db": 3.0, "center_anchor": True, "comp_enabled": True,
+        "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 45.0,
+        "subharm_pct": 35.0, "dialogue_db": 0.5, "air_db": 0.0, "iso_gains": [0.0] * 8,
+    },
+    "Music": {
+        "vareq_enabled": True, "sliding_hpf": True, "width_enabled": True,
+        "width_db": 4.5, "center_anchor": True, "comp_enabled": True,
+        "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 60.0,
+        "subharm_pct": 55.0, "dialogue_db": 0.0, "air_db": 1.0,
+        "iso_gains": [1.0, 0.5, 0.0, 0.0, 0.0, 0.5, 1.0, 0.5],
+    },
+    "Movie": {
+        "vareq_enabled": True, "sliding_hpf": True, "width_enabled": True,
+        "width_db": 5.5, "center_anchor": True, "comp_enabled": True,
+        "comp_mode": "Midnight", "norm_enabled": True, "virtbass_pct": 55.0,
+        "subharm_pct": 50.0, "dialogue_db": 2.5, "air_db": 0.5,
+        "iso_gains": [1.5, 0.0, -0.5, 0.0, 1.0, 1.5, 0.5, 0.0],
+    },
+    "Broadcast": {
+        "vareq_enabled": False, "sliding_hpf": True, "width_enabled": False,
+        "width_db": 0.0, "center_anchor": True, "comp_enabled": True,
+        "comp_mode": "Midnight", "norm_enabled": True, "virtbass_pct": 0.0,
+        "subharm_pct": 0.0, "dialogue_db": 3.0, "air_db": 0.0,
+        "iso_gains": [-1.5, -0.5, 0.0, 0.5, 1.5, 1.0, 0.0, -0.5],
+    },
+    "Workstation": {
+        "vareq_enabled": False, "sliding_hpf": False, "width_enabled": False,
+        "width_db": 0.0, "center_anchor": True, "comp_enabled": False,
+        "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 0.0,
+        "subharm_pct": 0.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
+    },
+}
+
 DEFAULT_CONFIG = {
     "dsp_enabled": True,
-    "adaptive_volume": True,
-    "bass_boost": False,
-    "bass_db": 2.5,
-    "voice_clarity": False,
-    "voice_db": 2.0,
-    "sub_harm_enabled": False,
-    "sub_harm_pct": 45.0,
-    "width_enabled": False,
-    "width_db": 2.5,
+    "active_profile": "Apple-Like",
+    **PRESETS["Apple-Like"],
+    "user_profiles": {
+        "User 1": dict(PRESETS["Apple-Like"]),
+        "User 2": dict(PRESETS["Workstation"]),
+    },
 }
-
-VOLUME_ANCHORS = {
-    100: {"dyn_gain": 1.5, "dyn_bass": 0.0, "dyn_voice": 0.5},
-    80:  {"dyn_gain": 0.0, "dyn_bass": 0.0, "dyn_voice": 0.0},
-    60:  {"dyn_gain": 3.0, "dyn_bass": 0.5, "dyn_voice": 0.5},
-    40:  {"dyn_gain": 6.5, "dyn_bass": 1.5, "dyn_voice": 1.0},
-    20:  {"dyn_gain": 11.0, "dyn_bass": 2.5, "dyn_voice": 1.0},
-    0:   {"dyn_gain": 14.0, "dyn_bass": 3.0, "dyn_voice": 1.0},
-}
-SORTED_VOL_KEYS = sorted(VOLUME_ANCHORS.keys())
-
 
 def run_cmd(cmd, check=False):
     try:
@@ -86,27 +88,22 @@ def run_cmd(cmd, check=False):
             raise
         return ""
 
-
-def interpolate_volume(vol_pct):
-    vol = max(0.0, min(100.0, vol_pct))
-    if vol in VOLUME_ANCHORS:
-        return dict(VOLUME_ANCHORS[vol])
-    lo_k, hi_k = SORTED_VOL_KEYS[0], SORTED_VOL_KEYS[-1]
-    for i in range(len(SORTED_VOL_KEYS) - 1):
-        if SORTED_VOL_KEYS[i] <= vol <= SORTED_VOL_KEYS[i + 1]:
-            lo_k, hi_k = SORTED_VOL_KEYS[i], SORTED_VOL_KEYS[i + 1]
-            break
-    span = hi_k - lo_k
-    t = 0.0 if span == 0 else (vol - lo_k) / span
-    return {
-        k: VOLUME_ANCHORS[lo_k][k] + t * (VOLUME_ANCHORS[hi_k][k] - VOLUME_ANCHORS[lo_k][k])
-        for k in VOLUME_ANCHORS[lo_k]
-    }
-
+def compute_vareq(vol_pct, vareq_on, sliding_hpf):
+    v = max(0.0, min(100.0, vol_pct)) / 100.0
+    hpf = (115.0 + 45.0 * (v ** 1.25)) if sliding_hpf else 145.0
+    if not vareq_on:
+        return hpf, 0.0, 0.0
+    if v <= 0.80:
+        t = v / 0.80
+        lo_db = 8.5 * ((1.0 - t) ** 1.35) + 1.5
+        hi_db = 2.0 * (1.0 - t)
+    else:
+        t = (v - 0.80) / 0.20
+        lo_db = 1.5 - 3.5 * t
+        hi_db = -2.5 * t
+    return hpf, lo_db, hi_db
 
 class DspController(QObject):
-    """Manages PipeWire routing, headphone detection, and live EQ/width modulation."""
-
     state_changed = pyqtSignal(str, bool)
 
     def __init__(self):
@@ -114,28 +111,30 @@ class DspController(QObject):
         self.config = self.load_config()
         self.node_id = None
         self.mode = "unknown"
+        self.last_vol = 75.0
+        self.last_hpf = 145.0
+        self.last_lo_db = 0.0
+        self.last_hi_db = 0.0
+        self.last_wet_comp = 0.45
+        self.last_side_g = 0.34
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
 
     def load_config(self):
+        cfg = json.loads(json.dumps(DEFAULT_CONFIG))
         try:
             if CONFIG_FILE.exists():
-                data = json.loads(CONFIG_FILE.read_text())
-                merged = dict(DEFAULT_CONFIG)
-                for k, default_val in DEFAULT_CONFIG.items():
-                    if k in data:
-                        if isinstance(default_val, bool):
-                            merged[k] = bool(data[k])
-                        elif isinstance(default_val, float):
-                            merged[k] = float(data[k])
-                merged["bass_db"] = max(0.0, min(8.0, merged["bass_db"]))
-                merged["voice_db"] = max(0.0, min(6.0, merged["voice_db"]))
-                merged["sub_harm_pct"] = max(0.0, min(100.0, merged["sub_harm_pct"]))
-                merged["width_db"] = max(0.0, min(7.5, merged["width_db"]))
-                return merged
+                raw = json.loads(CONFIG_FILE.read_text())
+                for k, v in raw.items():
+                    if k in cfg and k != "user_profiles":
+                        cfg[k] = v
+                if isinstance(raw.get("user_profiles"), dict):
+                    for slot in ("User 1", "User 2"):
+                        if isinstance(raw["user_profiles"].get(slot), dict):
+                            cfg["user_profiles"][slot].update(raw["user_profiles"][slot])
         except Exception:
             pass
-        return dict(DEFAULT_CONFIG)
+        return cfg
 
     def save_config(self):
         try:
@@ -144,28 +143,45 @@ class DspController(QObject):
         except Exception:
             pass
 
+    def apply_profile(self, name):
+        self.config["active_profile"] = name
+        src = PRESETS.get(name) or self.config["user_profiles"].get(name)
+        if src:
+            for k, v in src.items():
+                self.config[k] = list(v) if isinstance(v, list) else v
+        self.save_config()
+        self.sync(force_routing=False)
+
+    def save_user_profile(self):
+        slot = self.config["active_profile"]
+        if slot in ("User 1", "User 2"):
+            self.config["user_profiles"][slot] = {
+                k: (list(self.config[k]) if isinstance(self.config[k], list) else self.config[k])
+                for k in PRESETS["Apple-Like"]
+            }
+            self.save_config()
+
     def find_filter_node_id(self):
         out = run_cmd(["pw-cli", "ls", "Node"])
-        current_id = None
+        cid = None
         for line in out.splitlines():
             m = re.match(r"^\s*id\s+(\d+),", line)
             if m:
-                current_id = m.group(1)
-            elif current_id and "effect_input.macbook12_dsp" in line:
-                return current_id
+                cid = m.group(1)
+            elif cid and DSP_SINK_NAME in line:
+                return cid
         return None
 
     def get_hw_sink_and_port(self):
         out = run_cmd(["pactl", "list", "sinks"])
-        cur_sink, port = None, PORT_SPEAKERS
+        cur, port = None, PORT_SPEAKERS
         for line in out.splitlines():
             if line.startswith("\tName: "):
-                name = line.split(":", 1)[1].strip()
-                cur_sink = name if name.startswith(HW_SINK_PREFIX) else None
-            elif cur_sink and "Active Port:" in line:
-                port = line.split(":", 1)[1].strip()
-                return cur_sink, port
-        return cur_sink, port
+                n = line.split(":", 1)[1].strip()
+                cur = n if n.startswith(HW_SINK_PREFIX) else None
+            elif cur and "Active Port:" in line:
+                return cur, line.split(":", 1)[1].strip()
+        return cur, port
 
     def move_all_streams_to(self, sink_name):
         for line in run_cmd(["pactl", "list", "short", "sink-inputs"]).splitlines():
@@ -173,29 +189,102 @@ class DspController(QObject):
             if parts:
                 run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
 
-    def apply_dsp_params(self, gain_db, bass_db, voice_db, sub_harm_pct, width_db):
+    def apply_params(self, vol_pct):
         self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
+        hpf, lo_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"], self.config["sliding_hpf"])
+        self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
 
-        sub_lin = ((max(0.0, min(100.0, sub_harm_pct)) / 100.0) ** 1.35) * 0.48
+        lin_vol = (max(0.0, min(100.0, vol_pct)) / 100.0) ** 1.65
+        side_g = (0.85 * (max(0.0, min(7.5, self.config["width_db"])) / 7.5)) if self.config["width_enabled"] else 0.0
+        inner_g = (0.20 * side_g) if not self.config["center_anchor"] else 0.0
+        self.last_side_g = side_g
 
-        params = (
-            f'"dyn_gain_L:Gain" {gain_db:.3f} "dyn_gain_R:Gain" {gain_db:.3f} '
-            f'"dyn_bass_L:Gain" {bass_db:.3f} "dyn_bass_R:Gain" {bass_db:.3f} '
-            f'"dyn_voice_L:Gain" {voice_db:.3f} "dyn_voice_R:Gain" {voice_db:.3f} '
-            f'"sum_FL:Gain 2" {sub_lin:.4f} "sum_FR:Gain 2" {sub_lin:.4f} '
-            f'"sum_RL:Gain 2" {sub_lin:.4f} "sum_RR:Gain 2" {sub_lin:.4f}'
+        # Phase 2: Normalizer, VirtBass, Sub-Harmonic, and 4-Band Dynamics + Night Leveler
+        norm_wet = 0.70 if self.config["norm_enabled"] else 0.0
+        vb_lin = (max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.35
+        sub_lin = ((max(0.0, min(100.0, self.config["subharm_pct"])) / 100.0) ** 1.35) * 0.48
+
+        comp_on = bool(self.config.get("comp_enabled", True))
+        is_mid = self.config.get("comp_mode") == "Midnight"
+        self.last_wet_comp = 1.0 if comp_on else 0.0
+
+        # Apple D20 AID22 exact thresholds/ratios (Normal) vs Midnight evening leveling
+        mb_specs = [
+            ("mb1_sc4", -36.0 if is_mid else -32.0, 10.0, 2.5 if is_mid else 0.0),
+            ("mb2_sc4", -36.0 if is_mid else -16.0, 7.0 if is_mid else 3.0, 6.0 if is_mid else 0.0),
+            ("mb3_sc4", -38.0 if is_mid else -16.0, 7.5 if is_mid else 2.0, 7.0 if is_mid else 0.0),
+            ("mb4_sc4", -35.0 if is_mid else -16.0, 6.0 if is_mid else 2.0, 4.5 if is_mid else 0.0),
+        ]
+        mb_params = " ".join(
+            f'"{n}:Threshold level (dB)" {thr:.1f} "{n}:Ratio (1:n)" {rat:.1f} "{n}:Makeup gain (dB)" {mk:.1f}'
+            for n, thr, rat, mk in mb_specs
         )
+        dry_g, wet_g = (0.0, 1.0) if comp_on else (1.0, 0.0)
+
+        parts = [
+            f'"norm_mix_L:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_L:Gain 2" {norm_wet:.3f}',
+            f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
+            f'"hp1_L:Freq" {hpf:.2f} "hp2_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f} "hp2_R:Freq" {hpf:.2f}',
+            f'"low_add_L:Gain 2" {vb_lin:.4f} "low_add_L:Gain 3" {sub_lin:.4f}',
+            f'"low_add_R:Gain 2" {vb_lin:.4f} "low_add_R:Gain 3" {sub_lin:.4f}',
+            f'"vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
+            f'"vareq_hi_L:Gain" {hi_db + self.config["air_db"]:.3f} "vareq_hi_R:Gain" {hi_db + self.config["air_db"]:.3f}',
+            f'"voice_L:Gain" {self.config["dialogue_db"]:.3f} "voice_R:Gain" {self.config["dialogue_db"]:.3f}',
+            f'"comp_mix_L:Gain 1" {dry_g:.1f} "comp_mix_L:Gain 2" {wet_g:.1f}',
+            f'"comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
+            mb_params,
+            f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
+            f'"sum_RL:Gain 2" {inner_g:.4f} "sum_RR:Gain 2" {-inner_g:.4f}',
+            f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
+            f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
+        ]
+        for idx, g in enumerate(self.config["iso_gains"], start=1):
+            parts.append(f'"iso{idx}_L:Gain" {g:.2f} "iso{idx}_R:Gain" {g:.2f}')
+
         try:
-            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
+            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {' '.join(parts)} ] }}"], check=True)
         except subprocess.CalledProcessError:
-            self.node_id = self.find_filter_node_id()
-            if self.node_id:
-                try:
-                    run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
-                except subprocess.CalledProcessError:
-                    pass
+            self.node_id = None
+
+    def get_telemetry(self):
+        clients = []
+        cur_app, cur_fmt = "", ""
+        for line in run_cmd(["pactl", "list", "sink-inputs"]).splitlines():
+            s = line.strip()
+            if s.startswith("Sample Specification:"):
+                cur_fmt = s.split(":", 1)[1].strip()
+            elif s.startswith("application.name = "):
+                cur_app = s.split("=", 1)[1].strip().strip('"')
+                if cur_app and "pipewire" not in cur_app.lower():
+                    clients.append(f"  • {cur_app} ({cur_fmt})")
+        client_str = "\n".join(clients) if clients else "  • Idle (No active client streams)"
+        hw_sink, port = self.get_hw_sink_and_port()
+        jack = "Speakers (CS4208 4-Ch TDM)" if port == PORT_SPEAKERS else "Analog Headphones (Bypassed)"
+        lin_v = (self.last_vol / 100.0) ** 1.65
+        return {
+            "path": (
+                f"Active Client Streams:\n{client_str}\n\n"
+                f"DSP Input Node:  {DSP_SINK_NAME} (ID {self.node_id or 'N/A'} • 2ch F32LE 44100 Hz)\n"
+                f"DSP Output Node: effect_output.macbook12_dsp (4ch F32LE 44100 Hz)\n"
+                f"Hardware Target: {hw_sink or 'CS4208'} ({jack})"
+            ),
+            "dsp": (
+                f"Active Profile:       {self.config['active_profile']}\n"
+                f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Scalar: {lin_v:.3f}x)\n"
+                f"Excursion HPF Cutoff: {self.last_hpf:.1f} Hz  (24 dB/oct Damped)\n"
+                f"VarEQ Contour:        Low {self.last_lo_db:+.2f} dB @ 155 Hz  |  High {self.last_hi_db:+.2f} dB @ 7.5 kHz\n"
+                f"4-Band Dynamics Wet:  {self.last_wet_comp * 100:.0f}%  (180 / 1150 / 6800 Hz LR4)\n"
+                f"4-Ch Outer Stage Mix: ±{self.last_side_g:.3f}  (800 Hz – 9 kHz Side)"
+            ),
+            "hw": (
+                f"Codec & Topology:     Cirrus Logic CS4208 • FL | RL — RR | FR\n"
+                f"Active Output Port:   {jack}\n"
+                f"Hardware Sink Lock:   100% (0 dBFS Unity Gain)\n"
+                f"Limiter Protection:   -1.5 dBFS Brickwall • 0.24s Release"
+            ),
+        }
 
     def sync(self, force_routing=False):
         with self._lock:
@@ -234,40 +323,20 @@ class DspController(QObject):
                 return
 
             m = re.search(r"(\d+)%", run_cmd(["pactl", "get-sink-volume", DSP_SINK_NAME]))
-            vol = float(m.group(1)) if m else 80.0
-
-            if self.config["adaptive_volume"]:
-                targets = interpolate_volume(vol)
-            else:
-                targets = {"dyn_gain": 0.0, "dyn_bass": 0.0, "dyn_voice": 0.0}
-
-            if self.config["bass_boost"]:
-                targets["dyn_bass"] += self.config["bass_db"]
-            if self.config["voice_clarity"]:
-                targets["dyn_voice"] += self.config["voice_db"]
-
-            active_sub = self.config["sub_harm_pct"] if self.config["sub_harm_enabled"] else 0.0
-            active_width = self.config["width_db"] if self.config["width_enabled"] else 0.0
-            self.apply_dsp_params(targets["dyn_gain"], targets["dyn_bass"], targets["dyn_voice"], active_sub, active_width)
-            self.state_changed.emit("DSP Active • 44.1 kHz / 32-bit Float", True)
+            vol = float(m.group(1)) if m else 75.0
+            self.apply_params(vol)
+            self.state_changed.emit(f"DSP Active • {self.config['active_profile']}", True)
 
     def start_listener(self):
         def _watch():
             while not self._stop_event.is_set():
-                proc = subprocess.Popen(
-                    ["pactl", "subscribe"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                    bufsize=1,
-                )
+                proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
                 try:
                     for line in proc.stdout:
                         if self._stop_event.is_set():
                             break
                         if "on sink" in line:
-                            routing = ("new" in line or "remove" in line)
-                            self.sync(force_routing=routing)
+                            self.sync(force_routing=("new" in line or "remove" in line))
                         elif "on card" in line or "on server" in line:
                             self.node_id = None
                             self.sync(force_routing=True)
@@ -278,278 +347,336 @@ class DspController(QObject):
                     self._stop_event.wait(1.0)
                     self.sync(force_routing=True)
 
-        t = threading.Thread(target=_watch, daemon=True)
-        t.start()
+        threading.Thread(target=_watch, daemon=True).start()
 
     def stop(self):
         self._stop_event.set()
 
-
 class ClickSlider(QSlider):
-    """QSlider that jumps smoothly to the clicked tick position instead of page-jumping."""
-
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            ratio = event.position().x() / max(1, self.width())
+            if self.orientation() == Qt.Orientation.Horizontal:
+                ratio = event.position().x() / max(1, self.width())
+            else:
+                ratio = 1.0 - (event.position().y() / max(1, self.height()))
             val = self.minimum() + round(ratio * (self.maximum() - self.minimum()))
             self.setValue(max(self.minimum(), min(self.maximum(), val)))
         super().mousePressEvent(event)
 
+def _hline():
+    f = QFrame(); f.setFrameShape(QFrame.Shape.HLine); f.setFrameShadow(QFrame.Shadow.Sunken); return f
+
+def _vline():
+    f = QFrame(); f.setFrameShape(QFrame.Shape.VLine); f.setFrameShadow(QFrame.Shadow.Sunken); return f
+
+def _hdr(text):
+    l = QLabel(text.upper())
+    l.setStyleSheet("color: palette(mid); font-size: 10px; font-weight: 700; letter-spacing: 0.9px;")
+    return l
 
 class ControlWindow(QDialog):
-    """Persistent Wayland-compatible DSP Control Window (zero background polling)."""
-
-    def __init__(self, controller, on_ui_sync):
+    def __init__(self, ctrl, on_sync):
         super().__init__()
-        self.controller = controller
-        self.on_ui_sync = on_ui_sync
+        self.ctrl = ctrl
+        self.on_sync = on_sync
         self.setWindowTitle(f"MacBook 12 Audio DSP v{APP_VERSION}")
         self.setWindowFlags(Qt.WindowType.Window)
-        self.setMinimumWidth(340)
+        self.setMinimumWidth(680)
 
-        root = QVBoxLayout(self)
-        root.setSpacing(10)
+        root = QVBoxLayout(self); root.setContentsMargins(14, 12, 14, 12); root.setSpacing(10)
 
-        ctrl_box = QGroupBox("Speaker DSP Controls")
-        ctrl_layout = QVBoxLayout(ctrl_box)
-        ctrl_layout.setSpacing(8)
+        top = QHBoxLayout(); top.setSpacing(10)
+        self.cb_master = QCheckBox("Speaker DSP Active")
+        self.cb_master.toggled.connect(lambda c: self._set("dsp_enabled", c, True))
+        top.addWidget(self.cb_master); top.addStretch(); top.addWidget(QLabel("Profile:"))
+        self.cb_profile = QComboBox(); self.cb_profile.addItems(ALL_PROFILES); self.cb_profile.setMinimumWidth(165)
+        self.cb_profile.currentTextChanged.connect(self._on_profile)
+        top.addWidget(self.cb_profile)
+        self.btn_save = QPushButton("Save Profile"); self.btn_save.clicked.connect(self._on_save)
+        top.addWidget(self.btn_save)
+        root.addLayout(top)
 
-        self.cb_dsp = QCheckBox("Enable Speaker DSP (Master)")
-        self.cb_adaptive = QCheckBox("Volume-Adaptive Equal-Loudness EQ")
-        self.cb_dsp.toggled.connect(lambda c: self._toggle("dsp_enabled", c, True))
-        self.cb_adaptive.toggled.connect(lambda c: self._toggle("adaptive_volume", c, False))
-        ctrl_layout.addWidget(self.cb_dsp)
-        ctrl_layout.addWidget(self.cb_adaptive)
+        self.tabs = QTabWidget()
 
-        self.cb_bass, self.sl_bass = self._add_slider_row(
-            ctrl_layout, "Bass Warmth (150 Hz)", "bass_boost", "bass_db", 0.0, 8.0, 0.5
+        # Tab 1: General (Loudness, 4-Band Dynamics, & 4-Channel Imaging)
+        t1 = QWidget(); c1 = QHBoxLayout(t1); c1.setContentsMargins(12, 12, 12, 12); c1.setSpacing(18)
+        l1 = QVBoxLayout(); l1.setSpacing(10); l1.addWidget(_hdr("Loudness & 4-Band Dynamics"))
+        self.cb_vareq = QCheckBox("Adaptive Loudness")
+        self.cb_vareq.toggled.connect(lambda c: self._set("vareq_enabled", c))
+        self.cb_hpf = QCheckBox("Adaptive Bass Cutoff")
+        self.cb_hpf.toggled.connect(lambda c: self._set("sliding_hpf", c))
+        row_mb = QHBoxLayout(); row_mb.setSpacing(10)
+        self.cb_comp = QCheckBox("Multiband Dynamics")
+        self.cb_comp.toggled.connect(lambda c: self._set("comp_enabled", c))
+        self.rb_norm = QRadioButton("Normal")
+        self.rb_mid = QRadioButton("Midnight")
+        self.bg_comp = QButtonGroup(self)
+        self.bg_comp.addButton(self.rb_norm); self.bg_comp.addButton(self.rb_mid)
+        self.rb_norm.toggled.connect(lambda c: self._set("comp_mode", "Normal") if c else None)
+        self.rb_mid.toggled.connect(lambda c: self._set("comp_mode", "Midnight") if c else None)
+        row_mb.addWidget(self.cb_comp); row_mb.addStretch()
+        row_mb.addWidget(self.rb_norm); row_mb.addWidget(self.rb_mid)
+        self.cb_norm = QCheckBox("Loudness Normalizer (RMS)")
+        self.cb_norm.toggled.connect(lambda c: self._set("norm_enabled", c))
+        l1.addWidget(self.cb_vareq); l1.addWidget(self.cb_hpf); l1.addLayout(row_mb); l1.addWidget(self.cb_norm); l1.addStretch()
+
+        r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Array Imaging (FL | RL — RR | FR)"))
+        self.cb_width, self.sl_width = self._slider(r1, "Outer Stage Width", 0, 75, 0.1, "width_db", "width_enabled")
+        self.cb_anchor = QCheckBox("Inner Pair Center Anchor (RL / RR)")
+        self.cb_anchor.toggled.connect(lambda c: self._set("center_anchor", c))
+        r1.addWidget(self.cb_anchor); r1.addStretch()
+        c1.addLayout(l1, 1); c1.addWidget(_vline()); c1.addLayout(r1, 1)
+        self.tabs.addTab(t1, "General")
+
+        # Tab 2: Bass & Treble
+        t3 = QWidget(); c3 = QHBoxLayout(t3); c3.setContentsMargins(12, 12, 12, 12); c3.setSpacing(18)
+        l3 = QVBoxLayout(); l3.setSpacing(12); l3.addWidget(_hdr("Psychoacoustic Low-End"))
+        self.lbl_vb, self.sl_vb = self._slider(l3, "Virtual Bass Exciter", 0, 100, 1.0, "virtbass_pct")
+        self.lbl_sub, self.sl_sub = self._slider(l3, "Sub-Harmonic Synthesis", 0, 100, 1.0, "subharm_pct")
+        l3.addStretch()
+        r3 = QVBoxLayout(); r3.setSpacing(12); r3.addWidget(_hdr("Dialogue & Air"))
+        self.lbl_dial, self.sl_dial = self._slider(r3, "Vocal / Dialogue Clarity", 0, 60, 0.1, "dialogue_db")
+        self.lbl_air, self.sl_air = self._slider(r3, "High-Frequency Air", -30, 40, 0.1, "air_db")
+        r3.addStretch()
+        c3.addLayout(l3, 1); c3.addWidget(_vline()); c3.addLayout(r3, 1)
+        self.tabs.addTab(t3, "Effects")
+
+        # Tab 3: Traditional Vertical 8-Band Graphic Equalizer + Utility Side Panel
+        t4 = QWidget(); h4 = QHBoxLayout(t4); h4.setContentsMargins(12, 12, 12, 12); h4.setSpacing(16)
+        cols4 = QHBoxLayout(); cols4.setSpacing(6)
+        self.iso_val_lbls, self.iso_sls = [], []
+        for idx, hz in enumerate(ISO_FREQS):
+            col = QVBoxLayout(); col.setSpacing(4); col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+            vl = QLabel("0.0"); vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sl = ClickSlider(Qt.Orientation.Vertical); sl.setRange(-12, 12); sl.setValue(0)
+            sl.setMinimumHeight(150); sl.setMinimumWidth(34)
+            sl.setTickPosition(QSlider.TickPosition.TicksBothSides); sl.setTickInterval(4)
+            sl.valueChanged.connect(lambda v, i=idx: self._set_iso(i, v * 0.5))
+            fl = QLabel(f"{hz // 1000}k" if hz >= 1000 else f"{hz}"); fl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            col.addWidget(vl); col.addWidget(sl, 1, Qt.AlignmentFlag.AlignHCenter); col.addWidget(fl)
+            cols4.addLayout(col, 1)
+            self.iso_val_lbls.append(vl); self.iso_sls.append(sl)
+
+        side4 = QVBoxLayout(); side4.setSpacing(8); side4.addWidget(_hdr("EQ Utilities"))
+        for btxt, fn in [
+            ("Flatten (0.0 dB)", self._flat_iso),
+            ("Smooth Curve", self._smooth_iso),
+            ("+1 dB Bass Shelf", lambda: self._shelf_iso([1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0])),
+            ("+1 dB Treble Shelf", lambda: self._shelf_iso([0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0])),
+        ]:
+            b = QPushButton(btxt); b.clicked.connect(fn); side4.addWidget(b)
+        side4.addStretch()
+        h4.addLayout(cols4, 3); h4.addWidget(_vline()); h4.addLayout(side4, 1)
+        self.tabs.addTab(t4, "Equalizer")
+
+        # Tab 5: Advanced (Live 1-Second Telemetry Inspector — active only while open)
+        t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
+        nav = QListWidget(); nav.setFixedWidth(155)
+        nav.addItems(["Signal Path & Rates", "Live DSP State", "Hardware & Driver", "About"])
+        st = QStackedWidget()
+        self.lbl_path = QLabel(""); self.lbl_dsp = QLabel(""); self.lbl_hw = QLabel("")
+        for lbl in (self.lbl_path, self.lbl_dsp, self.lbl_hw):
+            lbl.setStyleSheet("font-family: monospace; font-size: 11px;")
+        lbl_about = QLabel(
+            f"MacBook 12 Audio DSP v{APP_VERSION}\n\n"
+            "System-wide PipeWire 4-channel speaker DSP engineered for the 12-inch Retina\n"
+            "MacBook (MacBook8,1 / MacBook9,1 / MacBook10,1 — Cirrus Logic CS4208).\n"
+            "Combines macOS CoreAudio D20 architecture with empirical REW measurements."
         )
-        self.cb_sub, self.sl_sub = self._add_slider_row(
-            ctrl_layout, "Sub-Harmonic Bass (28-115 Hz -> 145-310 Hz)", "sub_harm_enabled", "sub_harm_pct", 0.0, 100.0, 5.0
-        )
-        self.cb_voice, self.sl_voice = self._add_slider_row(
-            ctrl_layout, "Voice Clarity (2.8 kHz)", "voice_clarity", "voice_db", 0.0, 6.0, 0.5
-        )
-        self.cb_width, self.sl_width = self._add_slider_row(
-            ctrl_layout, "Stereo Stage Widening (Coming in v0.4.0)", "width_enabled", "width_db", 0.0, 7.5, 0.5
-        )
-        self.cb_width.setEnabled(False)
-        self.sl_width.setEnabled(False)
-        root.addWidget(ctrl_box)
+        for title, w in [
+            ("Active Client Chain & Sample Formats", self.lbl_path),
+            ("Real-Time DSP Engine Parameters", self.lbl_dsp),
+            ("Hardware Codec & Output Protection", self.lbl_hw),
+            ("Project Information", lbl_about),
+        ]:
+            pg = QWidget(); pl = QVBoxLayout(pg); pl.addWidget(_hdr(title)); pl.addWidget(w); pl.addStretch(); st.addWidget(pg)
+        nav.currentRowChanged.connect(st.setCurrentIndex); nav.setCurrentRow(0)
+        h5.addWidget(nav); h5.addWidget(st, 1)
+        self.tabs.addTab(t5, "Advanced")
 
-        self.info_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
-        self.info_lbl.setStyleSheet("color: palette(mid); font-size: 11px;")
-        self.info_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self.info_lbl)
+        root.addWidget(self.tabs); root.addWidget(_hline())
+        ft = QHBoxLayout()
+        self.footer_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
+        self.footer_lbl.setStyleSheet("color: palette(mid); font-size: 11px;")
+        ft.addWidget(self.footer_lbl); ft.addStretch()
+        b_rst = QPushButton("Reset Profile"); b_rst.clicked.connect(lambda: self._on_profile(self.ctrl.config["active_profile"]))
+        b_cls = QPushButton("Close"); b_cls.clicked.connect(self.hide)
+        ft.addWidget(b_rst); ft.addWidget(b_cls); root.addLayout(ft)
 
-        btn_row = QHBoxLayout()
-        reset_btn = QPushButton("Reset Defaults")
-        reset_btn.clicked.connect(self.reset_defaults)
-        btn_row.addWidget(reset_btn)
-        btn_row.addStretch()
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(self.hide)
-        btn_row.addWidget(close_btn)
-        root.addLayout(btn_row)
+        self.tel_timer = QTimer(self); self.tel_timer.setInterval(1000)
+        self.tel_timer.timeout.connect(self._refresh_telemetry)
+        self.tabs.currentChanged.connect(self._on_tab_change)
 
-    def _add_slider_row(self, parent_layout, label_prefix, toggle_key, val_key, min_val, max_val, step_size):
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.HLine)
-        line.setFrameShadow(QFrame.Shadow.Sunken)
-        parent_layout.addWidget(line)
+    def _slider(self, layout, label, lo, hi, scale, key, toggle_key=None):
+        box = QVBoxLayout(); box.setSpacing(3)
+        w = QCheckBox(label) if toggle_key else QLabel(label)
+        sl = ClickSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi)
+        sl.setTickPosition(QSlider.TickPosition.TicksBelow); sl.setTickInterval(max(1, (hi - lo) // 8))
+        if toggle_key:
+            w.toggled.connect(lambda c: self._set(toggle_key, c))
+        sl.valueChanged.connect(lambda v: self._set(key, v * scale))
+        box.addWidget(w); box.addWidget(sl); layout.addLayout(box)
+        return w, sl
 
-        cb = QCheckBox(label_prefix)
-        slider = ClickSlider(Qt.Orientation.Horizontal)
-        slider.setRange(int(round(min_val / step_size)), int(round(max_val / step_size)))
-        slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        slider.setTickInterval(1)
-        slider.setSingleStep(1)
-        slider.setPageStep(1)
+    def _on_tab_change(self, idx):
+        if self.isVisible() and idx == 3:
+            self._refresh_telemetry(); self.tel_timer.start()
+        else:
+            self.tel_timer.stop()
 
-        cb.toggled.connect(lambda c: self._toggle(toggle_key, c, False))
-        slider.valueChanged.connect(lambda step: self._slide(toggle_key, val_key, step * step_size))
+    def _refresh_telemetry(self):
+        t = self.ctrl.get_telemetry()
+        self.lbl_path.setText(t["path"]); self.lbl_dsp.setText(t["dsp"]); self.lbl_hw.setText(t["hw"])
 
-        parent_layout.addWidget(cb)
-        parent_layout.addWidget(slider)
-        return cb, slider
+    def _set(self, key, val, routing=False):
+        self.ctrl.config[key] = val; self.ctrl.save_config(); self.ctrl.sync(force_routing=routing); self.on_sync()
 
-    def _toggle(self, key, checked, force_routing):
-        self.controller.config[key] = checked
-        self.controller.save_config()
-        self.controller.sync(force_routing=force_routing)
-        self.on_ui_sync()
+    def _set_iso(self, idx, db):
+        self.ctrl.config["iso_gains"][idx] = db; self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
-    def _slide(self, toggle_key, val_key, val_db):
-        self.controller.config[val_key] = val_db
-        if val_db > 0.0 and not self.controller.config[toggle_key]:
-            self.controller.config[toggle_key] = True
-        self.controller.save_config()
-        self.controller.sync(force_routing=False)
-        self.on_ui_sync()
+    def _flat_iso(self):
+        self.ctrl.config["iso_gains"] = [0.0] * 8; self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
-    def reset_defaults(self):
-        self.controller.config.update(DEFAULT_CONFIG)
-        self.controller.save_config()
-        self.controller.sync(force_routing=True)
-        self.on_ui_sync()
+    def _smooth_iso(self):
+        g = self.ctrl.config["iso_gains"]
+        sm = [round((0.25 * g[max(0, i-1)] + 0.5 * g[i] + 0.25 * g[min(7, i+1)]) * 2) / 2 for i in range(8)]
+        self.ctrl.config["iso_gains"] = sm; self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+
+    def _shelf_iso(self, deltas):
+        cur = self.ctrl.config["iso_gains"]
+        self.ctrl.config["iso_gains"] = [max(-6.0, min(6.0, round((cur[i] + deltas[i]) * 2) / 2)) for i in range(8)]
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+
+    def _on_profile(self, name):
+        self.ctrl.apply_profile(name); self.on_sync()
+
+    def _on_save(self):
+        self.ctrl.save_user_profile(); self.on_sync()
 
     def sync_widgets(self):
-        cfg = self.controller.config
-        pairs = [
-            (self.cb_dsp, cfg["dsp_enabled"]),
-            (self.cb_adaptive, cfg["adaptive_volume"]),
-            (self.cb_bass, cfg["bass_boost"]),
-            (self.cb_sub, cfg["sub_harm_enabled"]),
-            (self.cb_voice, cfg["voice_clarity"]),
-            (self.cb_width, cfg["width_enabled"]),
-        ]
-        for w, val in pairs:
-            w.blockSignals(True)
-            w.setChecked(val)
-            w.blockSignals(False)
+        c = self.ctrl.config
+        self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
+        self.cb_profile.blockSignals(True); self.cb_profile.setCurrentText(c["active_profile"]); self.cb_profile.blockSignals(False)
+        self.btn_save.setEnabled(c["active_profile"] in ("User 1", "User 2"))
 
-        self.cb_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB @ 150 Hz)")
-        self.cb_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}% • 28-115 Hz)")
-        self.cb_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB @ 2.8 kHz)")
-        self.cb_width.setText("Stereo Stage Widening (Coming in v0.4.0)")
+        comp_on = bool(c.get("comp_enabled", True))
+        is_mid = c.get("comp_mode") == "Midnight"
+        for w, val in [(self.cb_vareq, c["vareq_enabled"]), (self.cb_hpf, c["sliding_hpf"]),
+                       (self.cb_width, c["width_enabled"]), (self.cb_anchor, c["center_anchor"]),
+                       (self.cb_comp, comp_on), (self.cb_norm, c["norm_enabled"])]:
+            w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
 
-        for sl, key, step in [
-            (self.sl_bass, "bass_db", 0.5),
-            (self.sl_sub, "sub_harm_pct", 5.0),
-            (self.sl_voice, "voice_db", 0.5),
-            (self.sl_width, "width_db", 0.5),
-        ]:
-            sl.blockSignals(True)
-            sl.setValue(int(round(cfg[key] / step)))
-            sl.blockSignals(False)
+        self.rb_norm.blockSignals(True); self.rb_mid.blockSignals(True)
+        self.rb_norm.setChecked(not is_mid); self.rb_mid.setChecked(is_mid)
+        self.rb_norm.setEnabled(comp_on); self.rb_mid.setEnabled(comp_on)
+        self.rb_norm.blockSignals(False); self.rb_mid.blockSignals(False)
+        self.cb_width.setText(f"Outer Stage Width (+{c['width_db']:.1f} dB)")
+        self.lbl_vb.setText(f"Virtual Bass Exciter ({c['virtbass_pct']:.0f}%)")
+        self.lbl_sub.setText(f"Sub-Harmonic Synthesis ({c['subharm_pct']:.0f}%)")
+        self.lbl_dial.setText(f"Vocal / Dialogue Clarity ({c['dialogue_db']:+.1f} dB)")
+        self.lbl_air.setText(f"High-Frequency Air ({c['air_db']:+.1f} dB)")
+
+        for sl, val in [(self.sl_width, int(round(c["width_db"] * 10))),
+                        (self.sl_vb, int(round(c["virtbass_pct"]))),
+                        (self.sl_sub, int(round(c["subharm_pct"]))),
+                        (self.sl_dial, int(round(c["dialogue_db"] * 10))),
+                        (self.sl_air, int(round(c["air_db"] * 10)))]:
+            sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
+
+        for i in range(len(ISO_FREQS)):
+            g = c["iso_gains"][i]
+            self.iso_val_lbls[i].setText(f"{g:+.1f}")
+            self.iso_sls[i].blockSignals(True); self.iso_sls[i].setValue(int(round(g * 2))); self.iso_sls[i].blockSignals(False)
 
     def showEvent(self, event):
         super().showEvent(event)
         self.sync_widgets()
+        self._on_tab_change(self.tabs.currentIndex())
 
+    def hideEvent(self, event):
+        self.tel_timer.stop()
+        super().hideEvent(event)
 
 class MacBookDspTray(QSystemTrayIcon):
-    """System tray icon with dynamic toggle labels and persistent Control Window."""
-
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.controller = DspController()
-        self.window = ControlWindow(self.controller, self.sync_all_ui)
+        self.ctrl = DspController()
+        self.win = ControlWindow(self.ctrl, self.sync_ui)
 
-        self.icon_active = self._load_icon("macbook12-dsp.svg", "audio-card")
-        self.icon_off = self._load_icon("macbook12-dsp-off.svg", "audio-volume-muted")
+        p_on = ICON_DIR / "macbook12-dsp.svg"
+        p_off = ICON_DIR / "macbook12-dsp-off.svg"
+        self.icon_on = QIcon(str(p_on)) if p_on.exists() else QIcon.fromTheme("audio-card")
+        self.icon_off = QIcon(str(p_off)) if p_off.exists() else QIcon.fromTheme("audio-volume-muted")
 
-        self.app.setWindowIcon(self.icon_active)
-        self.window.setWindowIcon(self.icon_active)
-        self.setIcon(self.icon_active)
-        self.setToolTip(f"MacBook 12 Audio DSP v{APP_VERSION}")
+        self.app.setWindowIcon(self.icon_on); self.win.setWindowIcon(self.icon_on); self.setIcon(self.icon_on)
 
         self.menu = QMenu()
-
-        self.status_action = QAction(f"MacBook 12 DSP v{APP_VERSION} — Initializing...")
-        self.status_action.setEnabled(False)
-        self.menu.addAction(self.status_action)
-
-        open_action = QAction("Open DSP Controls...")
-        open_action.triggered.connect(self.open_window)
-        self.menu.addAction(open_action)
+        self.act_status = QAction(f"MacBook 12 DSP v{APP_VERSION}"); self.act_status.setEnabled(False)
+        self.menu.addAction(self.act_status)
+        act_open = QAction("Open DSP Controls..."); act_open.triggered.connect(self.open_win); self.menu.addAction(act_open)
         self.menu.addSeparator()
 
-        self.act_dsp = self._make_toggle("Enable Speaker DSP", "dsp_enabled", force_routing=True)
-        self.act_adaptive = self._make_toggle("Volume-Adaptive EQ", "adaptive_volume")
-        self.act_bass = self._make_toggle("Bass Warmth", "bass_boost")
-        self.act_sub = self._make_toggle("Sub-Harmonic Bass", "sub_harm_enabled")
-        self.act_voice = self._make_toggle("Voice Clarity", "voice_clarity")
-        self.act_width = self._make_toggle("Stereo Stage Widening (v0.4.0)", "width_enabled")
-        self.act_width.setEnabled(False)
+        self.act_master = QAction("Speaker DSP Active"); self.act_master.setCheckable(True)
+        self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
+        self.menu.addAction(self.act_master)
+
+        prof_menu = self.menu.addMenu("Active Profile")
+        self.prof_acts = {}
+        for name in ALL_PROFILES:
+            a = QAction(name); a.setCheckable(True)
+            a.triggered.connect(lambda _, n=name: (self.ctrl.apply_profile(n), self.sync_ui()))
+            prof_menu.addAction(a); self.prof_acts[name] = a
 
         self.menu.addSeparator()
-        quit_action = QAction("Quit Tray Controller")
-        quit_action.triggered.connect(self.quit_app)
-        self.menu.addAction(quit_action)
+        self.act_vareq = QAction("Adaptive Loudness"); self.act_vareq.setCheckable(True)
+        self.act_vareq.triggered.connect(lambda c: self._tog("vareq_enabled", c))
+        self.act_width = QAction("4-Ch Outer Stage Width"); self.act_width.setCheckable(True)
+        self.act_width.triggered.connect(lambda c: self._tog("width_enabled", c))
+        self.menu.addAction(self.act_vareq); self.menu.addAction(self.act_width)
+
+        self.menu.addSeparator()
+        act_quit = QAction("Quit Tray Controller"); act_quit.triggered.connect(lambda: (self.ctrl.stop(), self.app.quit()))
+        self.menu.addAction(act_quit)
 
         self.setContextMenu(self.menu)
-        self.activated.connect(self.on_tray_click)
-        self.controller.state_changed.connect(self.on_state_changed)
+        self.activated.connect(self.on_click)
+        self.ctrl.state_changed.connect(self.on_state)
 
-        self.sync_all_ui()
-        self.show()
-        QTimer.singleShot(1200, lambda: self.controller.sync(force_routing=True))
-        self.controller.start_listener()
+        self.sync_ui(); self.show()
+        QTimer.singleShot(1000, lambda: self.ctrl.sync(force_routing=True))
+        self.ctrl.start_listener()
 
-    def open_window(self):
-        self.window.sync_widgets()
-        self.window.show()
-        self.window.raise_()
-        self.window.activateWindow()
+    def _tog(self, key, val, routing=False):
+        self.ctrl.config[key] = val; self.ctrl.save_config(); self.ctrl.sync(force_routing=routing); self.sync_ui()
 
-    def sync_all_ui(self):
-        cfg = self.controller.config
-        self.act_dsp.setChecked(cfg["dsp_enabled"])
-        self.act_adaptive.setChecked(cfg["adaptive_volume"])
-        self.act_bass.setChecked(cfg["bass_boost"])
-        self.act_sub.setChecked(cfg["sub_harm_enabled"])
-        self.act_voice.setChecked(cfg["voice_clarity"])
-        self.act_width.setChecked(cfg["width_enabled"])
+    def open_win(self):
+        self.win.sync_widgets(); self.win.show(); self.win.raise_(); self.win.activateWindow()
 
-        self.act_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB)")
-        self.act_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}%)")
-        self.act_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB)")
-        self.act_width.setText("Stereo Stage Widening (Coming in v0.4.0)")
-        self.window.sync_widgets()
-
-    def _load_icon(self, filename, fallback_theme):
-        icon_path = ICON_DIR / filename
-        if icon_path.exists():
-            return QIcon(str(icon_path))
-        return QIcon.fromTheme(fallback_theme)
-
-    def _make_toggle(self, label, key, force_routing=False):
-        action = QAction(label)
-        action.setCheckable(True)
-        action.triggered.connect(lambda checked: self.on_toggle(key, checked, force_routing))
-        self.menu.addAction(action)
-        return action
-
-    def on_toggle(self, key, checked, force_routing):
-        self.controller.config[key] = checked
-        self.controller.save_config()
-        self.controller.sync(force_routing=force_routing)
-        self.sync_all_ui()
-
-    def on_tray_click(self, reason):
+    def on_click(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            if self.window.isVisible():
-                self.window.hide()
-            else:
-                self.open_window()
+            self.win.hide() if self.win.isVisible() else self.open_win()
 
-    def on_state_changed(self, status_text, is_active):
-        self.status_action.setText(status_text)
-        self.setToolTip(f"MacBook 12 DSP v{APP_VERSION}: {status_text}")
-        self.setIcon(self.icon_active if is_active else self.icon_off)
-        mode = self.controller.mode
-        if mode == "headphones":
-            self.window.info_lbl.setText("CS4208 Analog Headphones • DSP Bypassed")
-        elif mode == "bypassed":
-            self.window.info_lbl.setText("CS4208 4-Channel TDM • DSP Bypassed")
-        elif is_active:
-            self.window.info_lbl.setText("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
-        else:
-            self.window.info_lbl.setText("External Output • DSP Paused")
+    def sync_ui(self):
+        c = self.ctrl.config
+        self.act_master.setChecked(c["dsp_enabled"])
+        self.act_vareq.setChecked(c["vareq_enabled"])
+        self.act_width.setChecked(c["width_enabled"])
+        for name, act in self.prof_acts.items():
+            act.setChecked(c["active_profile"] == name)
+        self.win.sync_widgets()
 
-    def quit_app(self):
-        self.controller.stop()
-        self.app.quit()
-
+    def on_state(self, text, active):
+        self.act_status.setText(text)
+        self.setToolTip(f"MacBook 12 DSP v{APP_VERSION}: {text}")
+        self.setIcon(self.icon_on if active else self.icon_off)
+        self.win.footer_lbl.setText(text)
 
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     tray = MacBookDspTray(app)
     sys.exit(app.exec())
-
 
 if __name__ == "__main__":
     main()

@@ -1,11 +1,11 @@
-# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.3.1`)
+# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.4.0`)
 
 System-wide PipeWire 4-channel speaker DSP profile and companion system tray controller for the 12-inch MacBook (`MacBook10,1` / A1534) on Linux.
 
 ## Overview
 The ultra-thin, fanless 12-inch MacBook relies heavily on macOS CoreAudio DSP to shape its four matched full-range micro-drivers (left-to-right: `FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right). Without a DSP on Linux, the speakers suffer from severe sub-145 Hz mechanical cone distortion/buzz, aluminum unibody chassis resonances (~890 Hz and ~1375 Hz), and upper-mid metallic glare.
 
-### What's Included in `v0.3.1`
+### What's Included in `v0.4.0`
 - **System-Wide PipeWire Filter Chain (`config/macbook12-dsp.conf` & `config/99-macbook12-clock.conf`):**
   - **145 Hz Damped Excursion Protection (`Q=0.65`):** Eliminates sub-145 Hz cone over-excursion and group-delay ringing.
   - **Generalized Unibody Acoustic EQ:** Flattens aluminum chassis ringing (~890 Hz and ~1375 Hz), tames metallic glare (~5.5 kHz), and restores clean upper-bass punch (+3.5 dB @ 165 Hz).
@@ -69,7 +69,7 @@ To remove the system-wide PipeWire configs, tray binary, and systemd user servic
 - [x] **`v0.2.0` — Live Control Window:** Persistent Wayland-compatible Control Window with click-to-tick dB sliders and dynamic tray labels.
 - [x] **`v0.3.0` — Psychoacoustic Sub-Harmonic Bass & Smoothed Limiters:** Mono `28–115 Hz` Chebyshev sub-harmonic generator, expanded slider ceilings, `0.24s` smoothed output limiters, and PipeWire reconnect stability *(Known issues: Sub-Harmonic Bass requires bandpass/excursion retuning; Stereo Stage Widening decoupled pending `v0.3.1` redesign)*.
 - [x] **`v0.3.1` — Sub-Harmonic Retune & CoreAudio `D20` Reference:** Retuned sub-harmonic bandpass (`190–330 Hz`, `-9.5 dBFS` limit) to eliminate `50–65 Hz` kick excursion; disabled Stereo Stage Widening UI pending the `v0.4.0` 4-channel rewrite; documented Apple's `D20` (`MacBook8,1/9,1/10,1`) CoreAudio DSP tables (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
-- [ ] **`v0.4.0` — Clean-Slate 4-Channel `D20` Rewrite, In-DSP Volume & Multiband Dynamics:** Post-dynamics **In-DSP Master Volume** (`monitor.channel-volumes = false`) so dynamic detectors always see full-scale `0 dBFS` audio, Apple `D20`-inspired `VarEQ` continuous equal-loudness curve with a **Volume-Sliding Excursion HPF** (`~115 Hz -> 160 Hz`) and **high-volume EQ flattening (`>85%`)**, **4-Band Dynamic Compression** (`180 Hz`, `1.15 kHz`, `6.8 kHz` LR4 crossovers), and true 4-channel (`FL | RL — RR | FR`) spatial widening.
+- [x] **`v0.4.0` — Clean-Slate 4-Channel `D20` Rewrite, In-DSP Volume & Multiband Dynamics:** Post-dynamics **In-DSP Master Volume** (`monitor.channel-volumes = false`), `D20`-inspired **Adaptive Loudness (`VarEQ`)** & **Adaptive Bass Cutoff (`115–160 Hz`)**, **4-Band Multiband Dynamics** (`Normal` / `Midnight` modes at `180 Hz`, `1.15 kHz`, `6.8 kHz`), **4-Channel Array Imaging** (`FL | RL — RR | FR`), dual low-end exciters (`Virtual Bass` + `Sub-Harmonic Synthesis`), vertical **8-Band Graphic Equalizer**, **7 Profiles** (`Apple-Like`, `Music`, `Movie`, `Broadcast`, `Workstation`, `User 1`, `User 2`), and live 1-second **Advanced** telemetry.
 - [ ] **`v0.5.0` — Feature Complete:** 3-state **Midnight Mode (`Off` / `On` / `Max`)** dynamic volume leveler, **Center-Channel Dialogue Extraction** (`1.2–3.8 kHz` Mid boost), and one-click **Content Presets** (`Reference`, `Music`, `Movie`, `Voice`).
 - [ ] **`v0.6.0` — REW Protection & THD Hardening:** Tighten excursion protections and per-driver THD ceilings across all four matched drivers using raw REW sweeps and distortion measurements.
 - [ ] **`v0.7.0–v1.0.0` — Final Voicing & Showcase:** Preset fine-tuning against REW target curves, Control Window/tray screenshots, `README.md` overhaul, and `v1.0.0` public release.
