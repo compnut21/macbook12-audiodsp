@@ -334,7 +334,7 @@ class DspController(QObject):
                     run_cmd(["pactl", "set-default-sink", hw_sink])
                     self.move_all_streams_to(hw_sink)
                 self.mode = "headphones"
-                self.state_changed.emit("Headphones Active (DSP Bypassed)", False)
+                self.state_changed.emit("Headphones Bypass", False)
                 return
 
             if not self.config["dsp_enabled"]:
@@ -342,7 +342,7 @@ class DspController(QObject):
                     run_cmd(["pactl", "set-default-sink", hw_sink])
                     self.move_all_streams_to(hw_sink)
                 self.mode = "bypassed"
-                self.state_changed.emit("Speaker DSP Bypassed", False)
+                self.state_changed.emit("Off", False)
                 return
 
             if hw_sink:
@@ -358,13 +358,13 @@ class DspController(QObject):
                 self.mode = "speakers"
 
             if default_sink != DSP_SINK_NAME:
-                self.state_changed.emit("External Output Active (DSP Paused)", False)
+                self.state_changed.emit("External Output", False)
                 return
 
             m = re.search(r"(\d+)%", run_cmd(["pactl", "get-sink-volume", DSP_SINK_NAME]))
             vol = float(m.group(1)) if m else 75.0
             self.apply_params(vol)
-            self.state_changed.emit(f"DSP Active • {self.config['active_profile']}", True)
+            self.state_changed.emit(self.config["active_profile"], True)
 
     def start_listener(self):
         def _watch():
@@ -530,7 +530,7 @@ class ControlWindow(QDialog):
         root = QVBoxLayout(self); root.setContentsMargins(14, 12, 14, 12); root.setSpacing(10)
 
         top = QHBoxLayout(); top.setSpacing(10)
-        self.cb_master = QCheckBox("Enable Speaker DSP & Auto-Routing")
+        self.cb_master = QCheckBox("DSP / Auto-Routing")
         self.cb_master.toggled.connect(lambda c: self._set("dsp_enabled", c, True))
         top.addWidget(self.cb_master); top.addStretch(); top.addWidget(QLabel("Profile:"))
         self.cb_profile = QComboBox(); self.cb_profile.addItems(ALL_PROFILES); self.cb_profile.setMinimumWidth(165)
@@ -818,7 +818,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_status.setEnabled(False)
         self.menu.addSeparator()
 
-        self.act_master = self.menu.addAction("Enable Speaker DSP & Auto-Routing")
+        self.act_master = self.menu.addAction("DSP / Auto-Routing")
         self.act_master.setCheckable(True)
         self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
 
@@ -854,8 +854,9 @@ class MacBookDspTray(QSystemTrayIcon):
         self.win.sync_widgets()
 
     def on_state(self, text, active):
-        self.act_status.setText(text)
-        self.setToolTip(f"MacBook 12 DSP v{APP_VERSION}: {text}")
+        label = f"MacBook 12 DSP - {text}"
+        self.act_status.setText(label)
+        self.setToolTip(label)
         self.setIcon(self.icon_on if active else self.icon_off)
         self.win.footer_lbl.setText(text)
         if self.win.isVisible():
