@@ -611,26 +611,23 @@ class MicMeter(QWidget):
         self.rms_db, self.pk_db, self.hold_db, self._hold_ticks = -60.0, -60.0, -60.0, 0
         self._rms_sq = 1e-6
         self._grad = None
-        self.setFixedHeight(16)
+        self.setFixedHeight(25)
 
     def resizeEvent(self, e):
-        w = max(1, self.width() - 116)
+        w = max(1, self.width() - 96)
         g = QLinearGradient(0, 0, w, 0)
-        g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
+        g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.76, QColor("#eab308")); g.setColorAt(0.93, QColor("#ef4444"))
         self._grad = g
         super().resizeEvent(e)
 
     def set_levels(self, inst_rms_db, inst_pk_db):
-        # ITU-R BS.1770 400 ms Momentary LUFS integration (alpha = 1 - exp(-16.67ms / 400ms) = 0.0408, -0.691 dB offset)
         inst_sq = 10.0 ** (max(-60.0, min(0.0, inst_rms_db)) / 10.0)
         self._rms_sq += 0.0408 * (inst_sq - self._rms_sq)
         self.rms_db = max(-60.0, min(0.0, 10.0 * math.log10(max(1e-6, self._rms_sq)) - 0.691))
 
-        # Instant attack + -28 dB/s (-0.46 dB/frame) decay on translucent Peak bar
         clamped_pk = max(-60.0, min(0.0, inst_pk_db))
         self.pk_db = clamped_pk if clamped_pk >= self.pk_db else max(clamped_pk, self.pk_db - 0.46)
 
-        # 350 ms (21 frames) Peak-Hold tick + -1.2 dB/frame decay
         if clamped_pk >= self.hold_db or self._hold_ticks <= 0:
             self.hold_db = clamped_pk
             self._hold_ticks = 21
@@ -641,22 +638,37 @@ class MicMeter(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width() - 116, self.height() - 2
-        p.fillRect(0, 1, w, h, QColor("#171a21"))
-        tx1, tx2 = int(w * (42.0 / 60.0)), int(w * (46.0 / 60.0))
-        p.fillRect(tx1, 1, max(2, tx2 - tx1), h, QColor("#0b0d11"))
-        p.setPen(QColor("#334155")); p.drawLine(tx1, 1, tx1, h); p.drawLine(tx2, 1, tx2, h)
+        w, bh = self.width() - 96, 11
+        p.fillRect(0, 2, w, bh, QColor("#14171f"))
+
         pw = int(w * ((self.pk_db + 60.0) / 60.0))
         if pw > 0:
-            p.fillRect(0, 1, pw, h, QColor(56, 189, 248, 85))
+            p.fillRect(0, 2, pw, bh, QColor(56, 189, 248, 85))
         rw = int(w * ((self.rms_db + 60.0) / 60.0))
         if rw > 0 and self._grad:
-            p.fillRect(0, 1, rw, h, self._grad)
+            p.fillRect(0, 2, rw, bh, self._grad)
+
+        # Broadcast -18 to -14 LUFS target bracket (always visible over active bars)
+        tx1, tx2 = int(w * (42.0 / 60.0)), int(w * (46.0 / 60.0))
+        p.fillRect(tx1, 2, max(2, tx2 - tx1), bh, QColor(16, 185, 129, 36))
+        p.setPen(QPen(QColor("#10b981"), 1.5))
+        p.drawLine(tx1, 0, tx2, 0); p.drawLine(tx1, bh + 3, tx2, bh + 3)
+
         if self.hold_db > -59.5:
             hx = min(w - 2, max(0, int(w * ((self.hold_db + 60.0) / 60.0))))
-            p.fillRect(hx, 1, 2, h, QColor("#f8fafc"))
-        p.setPen(QColor("#94a3b8")); p.setFont(QFont("Sans", 7))
-        p.drawText(w + 4, 0, 112, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.rms_db:.0f} LUFS | {self.hold_db:.0f} dB")
+            p.fillRect(hx, 2, 2, bh, QColor("#f8fafc"))
+
+        p.setFont(QFont("Sans", 6))
+        for db in (-48, -36, -24, -18, -14, -6, 0):
+            x = int(w * ((db + 60.0) / 60.0))
+            is_tgt = db in (-18, -14)
+            p.setPen(QColor("#10b981" if is_tgt else "#475569"))
+            p.drawLine(x, bh + 3, x, bh + 6)
+            p.setPen(QColor("#34d399" if is_tgt else "#64748b"))
+            p.drawText(max(0, min(w - 18, x - 9)), bh + 5, 18, 10, Qt.AlignmentFlag.AlignCenter, str(db))
+
+        p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7))
+        p.drawText(w + 4, 0, 92, bh + 4, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.rms_db:.0f} LUFS | {self.hold_db:.0f} dB")
 
 class MicCanvas(QWidget):
     BANDS = (("mic_eq_lo_f", "mic_eq_lo", "mic_eq_lo_q", "#14b8a6", 160.0, 0.707),
