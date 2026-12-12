@@ -523,6 +523,21 @@ def _vareq_resp_trig(c1, s1, c2, s2, vol_pct, vareq_on):
     hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, vareq_on)
     return _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0) + _bq_db_trig("ls", c1, s1, c2, s2, lo_f, 1.25, lo_db) + _bq_db_trig("pk", c1, s1, c2, s2, mid_f, 1.60, mid_db) + _bq_db_trig("hs", c1, s1, c2, s2, 8000.0, 0.707, hi_db)
 
+class ScaleBar(QWidget):
+    def __init__(self, lo, hi, marks):
+        super().__init__()
+        self.lo, self.hi, self.marks = lo, hi, marks
+        self.setFixedHeight(13)
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setFont(QFont("Sans", 7))
+        pad = 7; w = max(1, self.width() - pad * 2)
+        for val, txt in self.marks:
+            x = int(pad + w * ((val - self.lo) / max(1e-6, self.hi - self.lo)))
+            p.setPen(QColor("#475569")); p.drawLine(x, 0, x, 3)
+            p.setPen(QColor("#94a3b8"))
+            p.drawText(max(0, min(self.width() - 34, x - 17)), 2, 34, 11, Qt.AlignmentFlag.AlignCenter, txt)
+
 class EqCanvas(QWidget):
     def __init__(self, ctrl, on_change):
         super().__init__(); self.ctrl, self.on_change, self.sel_disp, self.dragging, self.active_param = ctrl, on_change, 4, None, "q"
@@ -849,7 +864,7 @@ class ControlWindow(QDialog):
         self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
         lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
-        self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db")
+        self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18"), (240, "+24dB")), step=60)
         lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
@@ -864,11 +879,11 @@ class ControlWindow(QDialog):
         r_dl.addStretch(); rm.addLayout(r_dl)
 
         r_thr = QHBoxLayout(); r_thr.setSpacing(14)
-        c_lthr = QVBoxLayout(); self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(c_lthr, "Leveler Threshold", -30, -6, 1.0, "mic_lvl_thr", ticks=("-30", "-24", "-18", "-12", "-6 dB"))
-        c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -18, -2, 1.0, "mic_pk_thr", ticks=("-18", "-14", "-10", "-6", "-2 dB"))
+        c_lthr = QVBoxLayout(); self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(c_lthr, "Leveler Threshold", -30, -6, 1.0, "mic_lvl_thr", marks=((-30, "-30"), (-24, "-24"), (-18, "-18"), (-12, "-12"), (-6, "-6dB")), step=6)
+        c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -18, -2, 1.0, "mic_pk_thr", marks=((-18, "-18"), (-14, "-14"), (-10, "-10"), (-6, "-6"), (-2, "-2dB")), step=4)
         r_thr.addLayout(c_lthr, 1); r_thr.addLayout(c_pthr, 1); rm.addLayout(r_thr)
 
-        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", ticks=("0", "+4.5", "+9", "+13.5", "+18 dB"))
+        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=30)
         rm.addStretch(); cm.addLayout(lm, 2); cm.addWidget(_vline()); cm.addLayout(rm, 5)
         self.tabs.addTab(t_mic, "Microphone")
 
@@ -918,22 +933,18 @@ class ControlWindow(QDialog):
         self.tel_timer.timeout.connect(self._refresh_telemetry)
         self.tabs.currentChanged.connect(self._on_tab_change)
 
-    def _slider(self, layout, label, lo, hi, scale, key, toggle_key=None, ticks=None):
-        box = QVBoxLayout(); box.setSpacing(2)
+    def _slider(self, layout, label, lo, hi, scale, key, toggle_key=None, marks=None, step=None):
+        box = QVBoxLayout(); box.setSpacing(1)
         w = QCheckBox(label) if toggle_key else QLabel(label)
         sl = ClickSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi)
-        sl.setTickPosition(QSlider.TickPosition.TicksBelow); sl.setTickInterval(max(1, (hi - lo) // (len(ticks) - 1 if ticks else 8)))
+        sl.setTickPosition(QSlider.TickPosition.TicksBelow)
+        sl.setTickInterval(step if step else max(1, (hi - lo) // 6))
         if toggle_key:
             w.toggled.connect(lambda c: self._set(toggle_key, c))
         sl.valueChanged.connect(lambda v: self._set(key, v * scale))
         box.addWidget(w); box.addWidget(sl)
-        if ticks:
-            tr = QHBoxLayout(); tr.setContentsMargins(0, 0, 0, 0)
-            for idx, txt in enumerate(ticks):
-                tl = QLabel(txt); tl.setStyleSheet("color: palette(mid); font-size: 9px;")
-                tl.setAlignment(Qt.AlignmentFlag.AlignLeft if idx == 0 else (Qt.AlignmentFlag.AlignRight if idx == len(ticks) - 1 else Qt.AlignmentFlag.AlignCenter))
-                tr.addWidget(tl, 1)
-            box.addLayout(tr)
+        if marks:
+            box.addWidget(ScaleBar(lo, hi, marks))
         layout.addLayout(box)
         return w, sl
 
