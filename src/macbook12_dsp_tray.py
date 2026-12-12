@@ -82,8 +82,9 @@ DEFAULT_CONFIG = {
     "mic_eq_lo": 0.0, "mic_eq_lo_f": 160.0, "mic_eq_lo_q": 0.707,
     "mic_eq_mid": 0.0, "mic_eq_mid_f": 3150.0, "mic_eq_mid_q": 1.400,
     "mic_eq_hi": 0.0, "mic_eq_hi_f": 8000.0, "mic_eq_hi_q": 0.707,
-    "mic_lvl_enabled": False,
-    "mic_lim_enabled": False,
+    "mic_dyn_enabled": False,
+    "mic_lvl_enabled": True,
+    "mic_lim_enabled": True,
     "mic_plosive_sc": True,
     "mic_sib_sc": True,
     "mic_lvl_thr": -20.0,
@@ -328,8 +329,9 @@ class DspController(QObject):
         elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), float(self.config.get("mic_eq_lo_q", 1.200))
         emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3150.0)), float(self.config.get("mic_eq_mid_q", 1.400))
         ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 8000.0)), 0.707
-        lvl_on = bool(self.config.get("mic_lvl_enabled", False))
-        lim_on = bool(self.config.get("mic_lim_enabled", False))
+        dyn_on = bool(self.config.get("mic_dyn_enabled", False))
+        lvl_on = dyn_on and bool(self.config.get("mic_lvl_enabled", True))
+        lim_on = dyn_on and bool(self.config.get("mic_lim_enabled", True))
         lvl_thr = float(self.config.get("mic_lvl_thr", -20.0))
         pk_thr = float(self.config.get("mic_pk_thr", -12.0))
         pl_sc = 120.0 if self.config.get("mic_plosive_sc", True) else 20.0
@@ -848,8 +850,8 @@ class ControlWindow(QDialog):
         v4.addLayout(utils)
         self.tabs.addTab(t4, "Equalizer")
 
-        t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 12, 12, 12); cm.setSpacing(18)
-        lm = QVBoxLayout(); lm.setSpacing(10); lm.addWidget(_hdr("Apple Capture Chain"))
+        t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 10, 12, 10); cm.setSpacing(18)
+        lm = QVBoxLayout(); lm.setSpacing(9)
         self.cb_mic_en = QCheckBox("Mic DSP / Auto-Routing")
         self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
         row_bm = QHBoxLayout(); row_bm.setSpacing(6); row_bm.addWidget(QLabel("Pickup:"))
@@ -862,12 +864,14 @@ class ControlWindow(QDialog):
         self.cb_tm_lo.toggled.connect(lambda c: self._set("mic_tm_lo_en", c))
         self.cb_tm_hi = QCheckBox("Ultrasonic Notch (18.5 kHz -22 dB)")
         self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
+        self.cb_mdyn = QCheckBox("Broadcast Dynamics")
+        self.cb_mdyn.toggled.connect(lambda c: self._set("mic_dyn_enabled", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
         lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
         self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18"), (240, "+24dB")), step=60)
-        lm.addStretch(); lm.addWidget(b_mrst)
+        lm.addStretch(); lm.addWidget(self.cb_mdyn); lm.addWidget(b_mrst)
 
-        rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
+        rm = QVBoxLayout(); rm.setSpacing(8)
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
         r_dl = QHBoxLayout(); r_dl.setSpacing(10)
@@ -880,10 +884,10 @@ class ControlWindow(QDialog):
 
         r_thr = QHBoxLayout(); r_thr.setSpacing(14)
         c_lthr = QVBoxLayout(); self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(c_lthr, "Leveler Threshold", -30, -6, 1.0, "mic_lvl_thr", marks=((-30, "-30"), (-24, "-24"), (-18, "-18"), (-12, "-12"), (-6, "-6dB")), step=6)
-        c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -18, -2, 1.0, "mic_pk_thr", marks=((-18, "-18"), (-14, "-14"), (-10, "-10"), (-6, "-6"), (-2, "-2dB")), step=4)
+        c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -20, -2, 1.0, "mic_pk_thr", marks=((-20, "-20"), (-14, "-14"), (-8, "-8"), (-2, "-2dB")), step=6)
         r_thr.addLayout(c_lthr, 1); r_thr.addLayout(c_pthr, 1); rm.addLayout(r_thr)
 
-        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=30)
+        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=60)
         rm.addStretch(); cm.addLayout(lm, 2); cm.addWidget(_vline()); cm.addLayout(rm, 5)
         self.tabs.addTab(t_mic, "Microphone")
 
@@ -1038,7 +1042,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_plosive_sc", True), ("mic_sib_sc", True), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_pre_db", 0.0), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_dyn_enabled", False), ("mic_lvl_enabled", True), ("mic_lim_enabled", True), ("mic_plosive_sc", True), ("mic_sib_sc", True), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_pre_db", 0.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
@@ -1086,7 +1090,9 @@ class ControlWindow(QDialog):
     def sync_widgets(self):
         c = self.ctrl.config
         self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
-        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mlvl, c.get("mic_lvl_enabled", False)), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, c.get("mic_lim_enabled", False)), (self.cb_msib, c.get("mic_sib_sc", True))]:
+        dyn_en = bool(c.get("mic_dyn_enabled", False))
+        for w in (self.cb_mlvl, self.cb_mplos, self.cb_mlim, self.cb_msib, self.sl_mlvl_thr, self.sl_mpk_thr): w.setEnabled(dyn_en)
+        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mdyn, dyn_en), (self.cb_mlvl, c.get("mic_lvl_enabled", True)), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, c.get("mic_lim_enabled", True)), (self.cb_msib, c.get("mic_sib_sc", True))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
         self.lbl_mlvl_thr.setText(f"Leveler Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
