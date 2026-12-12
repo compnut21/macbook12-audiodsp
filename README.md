@@ -19,6 +19,7 @@ System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for 
 - **Natural Volume Control:** Desktop volume keys and OSD work seamlessly across all 16 volume steps, automatically balancing bass warmth and clarity whether you're listening at a whisper or turned all the way up.
 - **One-Click Sound Profiles:** Switch instantly between **Apple-Like** (default), **Music**, **Movie**, **Broadcast**, and **Workstation** (flat reference), or save your own tweaks into two custom profile slots.
 - **Clean, Intuitive Control Window:** Fine-tune bass punch, vocal clarity, stereo width, late-night dynamic leveling (**Midnight Mode**), or an 8-band graphic equalizer directly from the system tray.
+- **Native Mono Broadcast Mic (`1ch MONO`) with Raw Stereo Bypass:** Exposes a clean 1-channel mono source (`MacBook 12 Mic DSP`) to voice/call apps, or switches straight to the raw 2-channel (`FL` front / `FR` rear) CS4208 capsule feed when `Enable Microphone DSP` is unchecked.
 - **Zero-Hassle Headphone & Bluetooth Switching:** Automatically steps aside when you plug in headphones or connect Bluetooth/AirPlay/USB audio, then re-engages the moment you switch back to internal speakers.
 
 ---

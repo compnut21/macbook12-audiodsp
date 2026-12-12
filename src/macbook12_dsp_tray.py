@@ -388,7 +388,7 @@ class DspController(QObject):
                 f"Active Client Streams:\n{client_str}\n\n"
                 f"DSP Input Node:  {DSP_SINK_NAME} (ID {self.node_id or 'N/A'} • 2ch F32LE 44100 Hz)\n"
                 f"DSP Output Node: effect_output.macbook12_dsp (4ch F32LE 44100 Hz)\n"
-                f"Mic DSP Node:    {DSP_MIC_NODE} (ID {self.mic_node_id or 'N/A'} • 13.5mm Cardioid -> 1ch MONO)\n"
+                f"Mic Output Node: {DSP_SOURCE_NAME if self.config.get('mic_enabled', True) else HW_SOURCE_NAME} ({'1ch MONO F32LE' if self.config.get('mic_enabled', True) else '2ch Raw FL/FR Bypass'})\n"
                 f"Hardware Target: {hw_sink or 'CS4208'} ({jack})"
             ),
             "dsp": (
