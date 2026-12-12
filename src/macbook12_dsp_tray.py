@@ -344,7 +344,8 @@ class DspController(QObject):
                 return
 
             if hw_sink:
-                run_cmd(["pactl", "set-sink-mute", hw_sink, "0"])
+                dsp_muted = "yes" in run_cmd(["pactl", "get-sink-mute", DSP_SINK_NAME]).lower()
+                run_cmd(["pactl", "set-sink-mute", hw_sink, "1" if dsp_muted else "0"])
                 run_cmd(["pactl", "set-sink-volume", hw_sink, "100%", "100%", "100%", "100%"])
 
             if force_routing or self.mode in ("headphones", "bypassed", "unknown"):
@@ -477,11 +478,13 @@ class EqCanvas(QWidget):
             c = QColor(EQ_COLORS[di]); c.setAlpha(165 if di == self.sel_disp else 65); p.setPen(QPen(c, 1.5)); p.drawPath(path)
         vp, tp, fp = QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(self._fx(20.0), self._dy(0.0))
         for j, f in enumerate(freqs):
-            t2 = sum(_bq_db("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), f, f0, q, g) for f0, q, g in bands); vd = _vareq_resp_db(f, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = self._fx(f)
+            t2 = sum(_bq_db("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), f, f0, q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_db(f, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = self._fx(f)
             yv, yt = self._dy(vd), self._dy(t2 + vd)
             vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt))
         fp.lineTo(self._fx(20000.0), self._dy(0.0)); gr = QLinearGradient(0, t, 0, t + h); gr.setColorAt(0.0, QColor(56, 189, 248, 58)); gr.setColorAt(1.0, QColor(244, 63, 94, 42))
-        p.fillPath(fp, gr); p.setPen(QPen(QColor("#94a3b8"), 1.3, Qt.PenStyle.DashLine)); p.drawPath(vp); p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
+        p.fillPath(fp, gr); p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
+        p.setPen(QColor("#38bdf8")); p.drawText(l + w - 195, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "— Total Response")
+        p.setPen(QColor("#facc15")); p.drawText(l + w - 95, t + 4, 90, 14, Qt.AlignmentFlag.AlignRight, "-- VarEQ Dynamic"); p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
         for di, slot in enumerate(TONE2_DISPLAY_ORDER):
             f0, _, g = bands[slot]; x, y, r = self._fx(f0), self._dy(g), (9 if di == self.sel_disp else 7)
             p.setBrush(QColor(EQ_COLORS[di])); p.setPen(QPen(QColor("#ffffff" if di == self.sel_disp else "#111318"), 2)); p.drawEllipse(QPointF(x, y), r, r)
@@ -797,6 +800,8 @@ class MacBookDspTray(QSystemTrayIcon):
         self.setToolTip(f"MacBook 12 DSP v{APP_VERSION}: {text}")
         self.setIcon(self.icon_on if active else self.icon_off)
         self.win.footer_lbl.setText(text)
+        if self.win.isVisible():
+            self.win.eq_canvas.update()
 
 def main():
     app = QApplication(sys.argv)
