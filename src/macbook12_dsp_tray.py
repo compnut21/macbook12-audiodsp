@@ -703,7 +703,7 @@ class MicCanvas(QWidget):
              ("mic_eq_hi_f", "mic_eq_hi", "mic_eq_hi_q", "#f97316", 8000.0, 0.707))
     def __init__(self, ctrl, on_change):
         super().__init__(); self.ctrl, self.on_change, self.sel, self.drag = ctrl, on_change, 1, None
-        self.setFixedHeight(112)
+        self.setMinimumHeight(112)
         self.setToolTip("Drag node: Frequency & Gain • Scroll wheel: Q bandwidth")
     def _r(self): return 25, 8, self.width() - 32, self.height() - 26
     def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(60.0, min(20000.0, f)) / 60.0) / _LOG_SPAN)
@@ -880,7 +880,7 @@ class ControlWindow(QDialog):
         lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8)
-        self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
+        self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas, 1)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
         r_stages = QHBoxLayout(); r_stages.setSpacing(12)
 
@@ -902,7 +902,7 @@ class ControlWindow(QDialog):
         rm.addLayout(r_stages)
 
         self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=60)
-        rm.addStretch(); cm.addWidget(lw, 0); cm.addWidget(_vline()); cm.addLayout(rm, 1)
+        cm.addWidget(lw, 0); cm.addWidget(_vline()); cm.addLayout(rm, 1)
         self.tabs.addTab(t_mic, "Microphone")
 
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
