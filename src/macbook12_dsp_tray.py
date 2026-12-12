@@ -1,51 +1,31 @@
 #!/usr/bin/env python3
 """
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.3.1
-Companion Controller for /etc/pipewire/pipewire.conf.d/macbook12-dsp.conf
-
-ARCHITECTURE & VERSION HISTORY:
-  - Right-click tray menu provides quick toggles that dynamically display the
-    configured dB amounts and audio stream format (44.1 kHz / 32-bit Float).
-  - Left-clicking the tray icon opens a persistent Wayland-compatible Control
-    Window with click-to-tick dB sliders (zero background polling overhead).
-  - v0.1.0: Initial PyQt6 tray controller, JSON config persistence, volume-adaptive
-            EQ curve, headphone auto-bypass, and 100% hardware sink volume lock.
-  - v0.1.1: Added comprehensive architectural comments and rationale notes.
-  - v0.2.0: Added persistent Control Window with click-to-tick dB sliders (Bass,
-            Voice, Stereo Width), dynamic tray labels, and Outer-Edge 350 Hz
-            Mid-Side stereo stage widening controls.
-  - v0.3.0: Added mono 28-115 Hz psychoacoustic sub-harmonic bass synthesis
-            (SC4M compressor + Chebyshev harmonicGen + -3 dBFS sidechain limiter),
-            expanded slider ranges for future presets, and smoothed output limiters.
+MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller
+Active 2-way PipeWire DSP (RL/RR inner LF woofers, FL/FR outer HF tweeters at 2250 Hz LR2),
+post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 3-Tab PyQt6 Control UI.
 """
 
 import json
+import math
 import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QIcon
+from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QApplication,
-    QCheckBox,
-    QDialog,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QLabel,
-    QMenu,
-    QPushButton,
-    QSlider,
-    QSystemTrayIcon,
-    QVBoxLayout,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
+    QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
+    QSlider, QStackedWidget, QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
 )
 
-APP_VERSION = "0.3.1"
+# ==============================================================================
+# 1. Constants, Hardware Identifiers & Sound Profiles
+# ==============================================================================
+APP_VERSION = "0.5.0"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
-FILTER_NODE_DESC = "MacBook 12 Speaker DSP"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
 PORT_SPEAKERS = "analog-output-speaker"
 PORT_HEADPHONES = "analog-output-headphones"
@@ -54,30 +34,54 @@ CONFIG_DIR = Path.home() / ".config" / "macbook12-dsp"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 ICON_DIR = Path.home() / ".local" / "share" / "macbook12-dsp" / "assets"
 
+# 8 Parametric EQ Bands in Ascending Order (Band 1 = Low Shelf, Bands 2-7 = Apple Tone2, Band 8 = High Shelf)
+TONE2_APPLE = [
+    [80.00,    0.707,  0.00],  # Band 1: User Low Shelf
+    [148.99,   2.039, -2.03],  # Band 2: Apple Tone2
+    [298.96,   2.275, -3.24],  # Band 3: Apple Tone2
+    [411.17,   2.000,  2.50],  # Band 4: Apple Tone2
+    [3119.27,  1.190,  2.12],  # Band 5: Apple Tone2
+    [8320.31,  2.647, -1.50],  # Band 6: Apple Tone2
+    [13351.23, 3.244, -2.00],  # Band 7: Apple Tone2
+    [12000.00, 0.707,  0.00],  # Band 8: User High Shelf
+]
+ISO_8BAND_FLAT = [
+    [63.0,   0.707, 0.0], [125.0,  1.414, 0.0], [250.0,  1.414, 0.0], [500.0,  1.414, 0.0],
+    [1000.0, 1.414, 0.0], [2000.0, 1.414, 0.0], [4000.0, 1.414, 0.0], [8000.0, 0.707, 0.0],
+]
+TONE2_DISPLAY_ORDER = (0, 1, 2, 3, 4, 5, 6, 7)
+EQ_COLORS = ("#14b8a6", "#f97316", "#eab308", "#22c55e", "#38bdf8", "#a855f7", "#ec4899", "#f43f5e")
+GRID_F = (60, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
+_LOG_SPAN = math.log10(20000.0 / 60.0)
+GRID_DB = (-12, -6, 0, 6, 12)
+
+def _t2_with_gains(gains):
+    return [[TONE2_APPLE[i][0], TONE2_APPLE[i][1], gains[i]] for i in range(8)]
+
+STATIC_PROFILES = ["Apple-Like", "Music", "Movie", "Broadcast", "Workstation"]
+ALL_PROFILES = STATIC_PROFILES + ["User 1", "User 2"]
+
+PRESETS = {
+    "Apple-Like": {"vareq_enabled": True, "width_enabled": False, "width_db": 3.0, "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True, "virtbass_pct": 75.0, "tone2_bands": [list(b) for b in TONE2_APPLE]},
+    "Music": {"vareq_enabled": True, "width_enabled": True, "width_db": 4.5, "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 85.0, "tone2_bands": _t2_with_gains((1.00, -1.00, -2.75, 2.50, 2.50, -0.50, -1.50, 0.50))},
+    "Movie": {"vareq_enabled": True, "width_enabled": True, "width_db": 5.5, "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True, "virtbass_pct": 65.0, "tone2_bands": _t2_with_gains((1.50, -1.00, -3.00, 2.00, 3.20, -1.00, -1.50, 1.00))},
+    "Broadcast": {"vareq_enabled": False, "width_enabled": False, "width_db": 0.0, "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True, "virtbass_pct": 25.0, "tone2_bands": _t2_with_gains((-1.50, -3.50, -2.50, 1.50, 3.00, -1.50, -2.50, 1.00))},
+    "Workstation": {"vareq_enabled": False, "width_enabled": False, "width_db": 0.0, "comp_enabled": False, "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 0.0, "tone2_bands": [list(b) for b in ISO_8BAND_FLAT]},
+}
+
 DEFAULT_CONFIG = {
     "dsp_enabled": True,
-    "adaptive_volume": True,
-    "bass_boost": False,
-    "bass_db": 2.5,
-    "voice_clarity": False,
-    "voice_db": 2.0,
-    "sub_harm_enabled": False,
-    "sub_harm_pct": 45.0,
-    "width_enabled": False,
-    "width_db": 2.5,
+    "active_profile": "Apple-Like",
+    **PRESETS["Apple-Like"],
+    "user_profiles": {
+        "User 1": dict(PRESETS["Apple-Like"]),
+        "User 2": dict(PRESETS["Apple-Like"]),
+    },
 }
 
-VOLUME_ANCHORS = {
-    100: {"dyn_gain": 1.5, "dyn_bass": 0.0, "dyn_voice": 0.5},
-    80:  {"dyn_gain": 0.0, "dyn_bass": 0.0, "dyn_voice": 0.0},
-    60:  {"dyn_gain": 3.0, "dyn_bass": 0.5, "dyn_voice": 0.5},
-    40:  {"dyn_gain": 6.5, "dyn_bass": 1.5, "dyn_voice": 1.0},
-    20:  {"dyn_gain": 11.0, "dyn_bass": 2.5, "dyn_voice": 1.0},
-    0:   {"dyn_gain": 14.0, "dyn_bass": 3.0, "dyn_voice": 1.0},
-}
-SORTED_VOL_KEYS = sorted(VOLUME_ANCHORS.keys())
-
-
+# ==============================================================================
+# 2. Subprocess Helpers & 4-Anchor VarEQ Equal-Loudness Math
+# ==============================================================================
 def run_cmd(cmd, check=False):
     try:
         return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
@@ -86,27 +90,51 @@ def run_cmd(cmd, check=False):
             raise
         return ""
 
+def compute_vareq(vol_pct, vareq_on):
+    v = max(0.0, min(100.0, vol_pct)) / 100.0
+    if not vareq_on:
+        return 75.0, 115.0, 0.0, 200.0, 0.0, 0.0
+    # Piecewise-linear interpolation across AID22 VarEQ 4 anchors (6.2%, 31.2%, 56.2%, 81.2% -> 100%)
+    if v <= 0.062:
+        hpf, lo_f, lo_db, mid_f, mid_db, hi_db = 55.0, 165.0, 16.0, 200.0, 0.0, 8.0
+    elif v <= 0.312:
+        t = (v - 0.062) / 0.250
+        hpf    = 55.0
+        lo_f   = 165.0 - 45.0 * t
+        lo_db  = 16.0 - 9.5 * t
+        mid_f  = 200.0
+        mid_db = -2.0 * t
+        hi_db  = 8.0 - 5.0 * t
+    elif v <= 0.562:
+        t = (v - 0.312) / 0.250
+        hpf    = 55.0
+        lo_f   = 120.0 - 15.0 * t
+        lo_db  = 6.5 - 2.0 * t
+        mid_f  = 200.0
+        mid_db = -2.0
+        hi_db  = 3.0 - 1.5 * t
+    elif v <= 0.812:
+        t = (v - 0.562) / 0.250
+        hpf    = 55.0 + 15.0 * t
+        lo_f   = 105.0
+        lo_db  = 4.5 - 10.5 * t
+        mid_f  = 200.0 + 30.0 * t
+        mid_db = -2.0 + 0.5 * t
+        hi_db  = 1.5 - 4.5 * t
+    else:
+        t = (v - 0.812) / 0.188
+        hpf    = 70.0
+        lo_f   = 105.0
+        lo_db  = -6.0
+        mid_f  = 230.0
+        mid_db = -1.5
+        hi_db  = -3.0 - 1.0 * t
+    return hpf, lo_f, lo_db, mid_f, mid_db, hi_db
 
-def interpolate_volume(vol_pct):
-    vol = max(0.0, min(100.0, vol_pct))
-    if vol in VOLUME_ANCHORS:
-        return dict(VOLUME_ANCHORS[vol])
-    lo_k, hi_k = SORTED_VOL_KEYS[0], SORTED_VOL_KEYS[-1]
-    for i in range(len(SORTED_VOL_KEYS) - 1):
-        if SORTED_VOL_KEYS[i] <= vol <= SORTED_VOL_KEYS[i + 1]:
-            lo_k, hi_k = SORTED_VOL_KEYS[i], SORTED_VOL_KEYS[i + 1]
-            break
-    span = hi_k - lo_k
-    t = 0.0 if span == 0 else (vol - lo_k) / span
-    return {
-        k: VOLUME_ANCHORS[lo_k][k] + t * (VOLUME_ANCHORS[hi_k][k] - VOLUME_ANCHORS[lo_k][k])
-        for k in VOLUME_ANCHORS[lo_k]
-    }
-
-
+# ==============================================================================
+# 3. PipeWire Filter-Chain Controller & Event Listener
+# ==============================================================================
 class DspController(QObject):
-    """Manages PipeWire routing, headphone detection, and live EQ/width modulation."""
-
     state_changed = pyqtSignal(str, bool)
 
     def __init__(self):
@@ -114,28 +142,32 @@ class DspController(QObject):
         self.config = self.load_config()
         self.node_id = None
         self.mode = "unknown"
+        self.last_vol = 65.0
+        self.last_hpf = 60.3
+        self.last_lo_db = 2.92
+        self.last_hi_db = -0.08
+        self.last_side_g = 0.0
+        self._last_param_str = ""
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
 
     def load_config(self):
+        cfg = json.loads(json.dumps(DEFAULT_CONFIG))
         try:
             if CONFIG_FILE.exists():
-                data = json.loads(CONFIG_FILE.read_text())
-                merged = dict(DEFAULT_CONFIG)
-                for k, default_val in DEFAULT_CONFIG.items():
-                    if k in data:
-                        if isinstance(default_val, bool):
-                            merged[k] = bool(data[k])
-                        elif isinstance(default_val, float):
-                            merged[k] = float(data[k])
-                merged["bass_db"] = max(0.0, min(8.0, merged["bass_db"]))
-                merged["voice_db"] = max(0.0, min(6.0, merged["voice_db"]))
-                merged["sub_harm_pct"] = max(0.0, min(100.0, merged["sub_harm_pct"]))
-                merged["width_db"] = max(0.0, min(7.5, merged["width_db"]))
-                return merged
+                raw = json.loads(CONFIG_FILE.read_text())
+                for k, v in raw.items():
+                    if k in cfg and k != "user_profiles":
+                        if k == "tone2_bands" and isinstance(v, list) and (len(v) != 8 or abs(v[0][0] - 3119.27) < 5.0):
+                            v = [list(b) for b in TONE2_APPLE]
+                        cfg[k] = v
+                if isinstance(raw.get("user_profiles"), dict):
+                    for slot in ("User 1", "User 2"):
+                        if isinstance(raw["user_profiles"].get(slot), dict):
+                            cfg["user_profiles"][slot].update(raw["user_profiles"][slot])
         except Exception:
             pass
-        return dict(DEFAULT_CONFIG)
+        return cfg
 
     def save_config(self):
         try:
@@ -144,28 +176,45 @@ class DspController(QObject):
         except Exception:
             pass
 
+    def apply_profile(self, name):
+        self.config["active_profile"] = name
+        src = PRESETS.get(name) or self.config["user_profiles"].get(name)
+        if src:
+            for k, v in src.items():
+                self.config[k] = [list(x) if isinstance(x, list) else x for x in v] if isinstance(v, list) else v
+        self.save_config()
+        self.sync(force_routing=False)
+
+    def save_user_profile(self):
+        slot = self.config["active_profile"]
+        if slot in ("User 1", "User 2"):
+            self.config["user_profiles"][slot] = {
+                k: ([list(x) if isinstance(x, list) else x for x in self.config[k]] if isinstance(self.config[k], list) else self.config[k])
+                for k in PRESETS["Apple-Like"]
+            }
+            self.save_config()
+
     def find_filter_node_id(self):
         out = run_cmd(["pw-cli", "ls", "Node"])
-        current_id = None
+        cid = None
         for line in out.splitlines():
             m = re.match(r"^\s*id\s+(\d+),", line)
             if m:
-                current_id = m.group(1)
-            elif current_id and "effect_input.macbook12_dsp" in line:
-                return current_id
+                cid = m.group(1)
+            elif cid and DSP_SINK_NAME in line:
+                return cid
         return None
 
     def get_hw_sink_and_port(self):
         out = run_cmd(["pactl", "list", "sinks"])
-        cur_sink, port = None, PORT_SPEAKERS
+        cur, port = None, PORT_SPEAKERS
         for line in out.splitlines():
             if line.startswith("\tName: "):
-                name = line.split(":", 1)[1].strip()
-                cur_sink = name if name.startswith(HW_SINK_PREFIX) else None
-            elif cur_sink and "Active Port:" in line:
-                port = line.split(":", 1)[1].strip()
-                return cur_sink, port
-        return cur_sink, port
+                n = line.split(":", 1)[1].strip()
+                cur = n if n.startswith(HW_SINK_PREFIX) else None
+            elif cur and "Active Port:" in line:
+                return cur, line.split(":", 1)[1].strip()
+        return cur, port
 
     def move_all_streams_to(self, sink_name):
         for line in run_cmd(["pactl", "list", "short", "sink-inputs"]).splitlines():
@@ -173,29 +222,107 @@ class DspController(QObject):
             if parts:
                 run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
 
-    def apply_dsp_params(self, gain_db, bass_db, voice_db, sub_harm_pct, width_db):
-        self.node_id = self.find_filter_node_id()
+    def apply_params(self, vol_pct):
+        if not self.node_id:
+            self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
+        hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
+        self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
 
-        sub_lin = ((max(0.0, min(100.0, sub_harm_pct)) / 100.0) ** 1.35) * 0.48
+        lin_vol = 0.0 if vol_pct <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
+        side_g = (0.85 * (max(0.0, min(7.5, self.config["width_db"])) / 7.5)) if self.config["width_enabled"] else 0.0
+        self.last_side_g = side_g
 
-        params = (
-            f'"dyn_gain_L:Gain" {gain_db:.3f} "dyn_gain_R:Gain" {gain_db:.3f} '
-            f'"dyn_bass_L:Gain" {bass_db:.3f} "dyn_bass_R:Gain" {bass_db:.3f} '
-            f'"dyn_voice_L:Gain" {voice_db:.3f} "dyn_voice_R:Gain" {voice_db:.3f} '
-            f'"sum_FL:Gain 2" {sub_lin:.4f} "sum_FR:Gain 2" {sub_lin:.4f} '
-            f'"sum_RL:Gain 2" {sub_lin:.4f} "sum_RR:Gain 2" {sub_lin:.4f}'
+        norm_wet = 1.00 if self.config["norm_enabled"] else 0.0
+        vb_lin = (max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.45
+
+        # Keep mvol post-dynamics for 32-bit float headroom, but offset Apple AID22 Comp thresholds
+        # by -vol_db so Comp engages at the exact same acoustic level per volume tick as macOS.
+        vol_db = -26.0 * (1.0 - (max(0.0, min(100.0, vol_pct)) / 100.0))
+        comp_on = bool(self.config.get("comp_enabled", True))
+        is_mid = self.config.get("comp_mode") == "Midnight"
+        mb_specs = [
+            ("mb1_sc4", -24.0 if is_mid else max(-40.0, min(0.0, -22.46 - vol_db)), 4.0 if is_mid else 3.4, 3.5 if is_mid else 3.0),
+            ("mb2_sc4", -22.0 if is_mid else max(-40.0, min(0.0, -15.88 - vol_db)), 3.5 if is_mid else 2.8, 3.0 if is_mid else 0.0),
+            ("mb3_sc4", -22.0 if is_mid else max(-40.0, min(0.0, -15.04 - vol_db)), 3.5 if is_mid else 1.6, 3.5 if is_mid else 1.1),
+            ("mb4_sc4", -22.0 if is_mid else max(-40.0, min(0.0, -15.13 - vol_db)), 3.0 if is_mid else 1.8, 2.5 if is_mid else 1.0),
+        ]
+        mb_params = " ".join(
+            f'"{n}:Threshold level (dB)" {thr:.2f} "{n}:Ratio (1:n)" {rat:.2f} "{n}:Makeup gain (dB)" {mk:.2f}'
+            for n, thr, rat, mk in mb_specs
         )
+        dry_g, wet_g = (0.0, 1.0) if comp_on else (1.0, 0.0)
+
+        parts = [
+            f'"norm_mix_L:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_L:Gain 2" {norm_wet:.3f}',
+            f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
+            f'"hp1_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f}',
+            f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
+            f'"vareq_lo_L:Freq" {lo_f:.2f} "vareq_lo_R:Freq" {lo_f:.2f} "vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
+            f'"vareq_mid_L:Freq" {mid_f:.2f} "vareq_mid_R:Freq" {mid_f:.2f} "vareq_mid_L:Gain" {mid_db:.3f} "vareq_mid_R:Gain" {mid_db:.3f}',
+            f'"vareq_hi_L:Gain" {hi_db:.3f} "vareq_hi_R:Gain" {hi_db:.3f}',
+            f'"comp_mix_L:Gain 1" {dry_g:.1f} "comp_mix_L:Gain 2" {wet_g:.1f}',
+            f'"comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
+            mb_params,
+            f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
+            f'"cf_hf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -12.50 - vol_db)):.2f}',
+            f'"buzz_lf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -6.18 - vol_db)):.2f}',
+            f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
+            f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
+        ]
+        for idx, (freq, q_val, gain) in enumerate(self.config["tone2_bands"], start=1):
+            parts.append(
+                f'"t2_{idx}_L:Freq" {freq:.2f} "t2_{idx}_L:Q" {q_val:.3f} "t2_{idx}_L:Gain" {gain:.2f} '
+                f'"t2_{idx}_R:Freq" {freq:.2f} "t2_{idx}_R:Q" {q_val:.3f} "t2_{idx}_R:Gain" {gain:.2f}'
+            )
+
+        param_str = " ".join(parts)
+        if param_str == self._last_param_str:
+            return
         try:
-            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
+            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {param_str} ] }}"], check=True)
+            self._last_param_str = param_str
         except subprocess.CalledProcessError:
-            self.node_id = self.find_filter_node_id()
-            if self.node_id:
-                try:
-                    run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {params} ] }}"], check=True)
-                except subprocess.CalledProcessError:
-                    pass
+            self.node_id = None
+            self._last_param_str = ""
+
+    def get_telemetry(self):
+        clients = []
+        cur_app, cur_fmt = "", ""
+        for line in run_cmd(["pactl", "list", "sink-inputs"]).splitlines():
+            s = line.strip()
+            if s.startswith("Sample Specification:"):
+                cur_fmt = s.split(":", 1)[1].strip()
+            elif s.startswith("application.name = "):
+                cur_app = s.split("=", 1)[1].strip().strip('"')
+                if cur_app and "pipewire" not in cur_app.lower():
+                    clients.append(f"  • {cur_app} ({cur_fmt})")
+        client_str = "\n".join(clients) if clients else "  • Idle (No active client streams)"
+        hw_sink, port = self.get_hw_sink_and_port()
+        jack = "Speakers (CS4208 4-Ch TDM)" if port == PORT_SPEAKERS else "Analog Headphones (Bypassed)"
+        lin_v = 0.0 if self.last_vol <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (self.last_vol / 100.0))) / 20.0))
+        return {
+            "path": (
+                f"Active Client Streams:\n{client_str}\n\n"
+                f"DSP Input Node:  {DSP_SINK_NAME} (ID {self.node_id or 'N/A'} • 2ch F32LE 44100 Hz)\n"
+                f"DSP Output Node: effect_output.macbook12_dsp (4ch F32LE 44100 Hz)\n"
+                f"Hardware Target: {hw_sink or 'CS4208'} ({jack})"
+            ),
+            "dsp": (
+                f"Active Profile:       {self.config['active_profile']}\n"
+                f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Gain: {lin_v:.2f}x / +10.9 dB Max)\n"
+                f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
+                f"Active 2-Way Split:   2250 Hz LR2 (RL/RR Woofers < 2.25 kHz | FL/FR Tweeters > 2.25 kHz)\n"
+                f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}"
+            ),
+            "hw": (
+                f"Codec & Topology:     Cirrus Logic CS4208 • FL (HF) | RL (LF) — RR (LF) | FR (HF)\n"
+                f"Active Output Port:   {jack}\n"
+                f"Hardware Sink Lock:   100% (0 dBFS Unity Gain)\n"
+                f"Driver Protection:    -1.5 dBFS Brickwall Limiters • 0.24s Release"
+            ),
+        }
 
     def sync(self, force_routing=False):
         with self._lock:
@@ -207,7 +334,7 @@ class DspController(QObject):
                     run_cmd(["pactl", "set-default-sink", hw_sink])
                     self.move_all_streams_to(hw_sink)
                 self.mode = "headphones"
-                self.state_changed.emit("Headphones Active (DSP Bypassed)", False)
+                self.state_changed.emit("Headphones Bypass", False)
                 return
 
             if not self.config["dsp_enabled"]:
@@ -215,11 +342,12 @@ class DspController(QObject):
                     run_cmd(["pactl", "set-default-sink", hw_sink])
                     self.move_all_streams_to(hw_sink)
                 self.mode = "bypassed"
-                self.state_changed.emit("Speaker DSP Bypassed", False)
+                self.state_changed.emit("Off", False)
                 return
 
             if hw_sink:
-                run_cmd(["pactl", "set-sink-mute", hw_sink, "0"])
+                dsp_muted = "yes" in run_cmd(["pactl", "get-sink-mute", DSP_SINK_NAME]).lower()
+                run_cmd(["pactl", "set-sink-mute", hw_sink, "1" if dsp_muted else "0"])
                 run_cmd(["pactl", "set-sink-volume", hw_sink, "100%", "100%", "100%", "100%"])
 
             if force_routing or self.mode in ("headphones", "bypassed", "unknown"):
@@ -230,326 +358,515 @@ class DspController(QObject):
                 self.mode = "speakers"
 
             if default_sink != DSP_SINK_NAME:
-                self.state_changed.emit("External Output Active (DSP Paused)", False)
+                self.state_changed.emit("External Output", False)
                 return
 
             m = re.search(r"(\d+)%", run_cmd(["pactl", "get-sink-volume", DSP_SINK_NAME]))
-            vol = float(m.group(1)) if m else 80.0
-
-            if self.config["adaptive_volume"]:
-                targets = interpolate_volume(vol)
-            else:
-                targets = {"dyn_gain": 0.0, "dyn_bass": 0.0, "dyn_voice": 0.0}
-
-            if self.config["bass_boost"]:
-                targets["dyn_bass"] += self.config["bass_db"]
-            if self.config["voice_clarity"]:
-                targets["dyn_voice"] += self.config["voice_db"]
-
-            active_sub = self.config["sub_harm_pct"] if self.config["sub_harm_enabled"] else 0.0
-            active_width = self.config["width_db"] if self.config["width_enabled"] else 0.0
-            self.apply_dsp_params(targets["dyn_gain"], targets["dyn_bass"], targets["dyn_voice"], active_sub, active_width)
-            self.state_changed.emit("DSP Active • 44.1 kHz / 32-bit Float", True)
+            vol = float(m.group(1)) if m else 75.0
+            self.apply_params(vol)
+            self.state_changed.emit(self.config["active_profile"], True)
 
     def start_listener(self):
         def _watch():
             while not self._stop_event.is_set():
-                proc = subprocess.Popen(
-                    ["pactl", "subscribe"],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.DEVNULL,
-                    text=True,
-                    bufsize=1,
-                )
+                proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
                 try:
                     for line in proc.stdout:
                         if self._stop_event.is_set():
                             break
                         if "on sink" in line:
-                            routing = ("new" in line or "remove" in line)
-                            self.sync(force_routing=routing)
+                            self.sync(force_routing=("new" in line or "remove" in line))
                         elif "on card" in line or "on server" in line:
                             self.node_id = None
+                            self._last_param_str = ""
                             self.sync(force_routing=True)
                 finally:
                     proc.terminate()
                 if not self._stop_event.is_set():
                     self.node_id = None
+                    self._last_param_str = ""
                     self._stop_event.wait(1.0)
                     self.sync(force_routing=True)
 
-        t = threading.Thread(target=_watch, daemon=True)
-        t.start()
+        threading.Thread(target=_watch, daemon=True).start()
 
     def stop(self):
         self._stop_event.set()
 
-
+# ==============================================================================
+# 4. PyQt6 Control Window & System Tray UI
+# ==============================================================================
 class ClickSlider(QSlider):
-    """QSlider that jumps smoothly to the clicked tick position instead of page-jumping."""
-
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
-            ratio = event.position().x() / max(1, self.width())
+            if self.orientation() == Qt.Orientation.Horizontal:
+                ratio = event.position().x() / max(1, self.width())
+            else:
+                ratio = 1.0 - (event.position().y() / max(1, self.height()))
             val = self.minimum() + round(ratio * (self.maximum() - self.minimum()))
             self.setValue(max(self.minimum(), min(self.maximum(), val)))
         super().mousePressEvent(event)
 
+def _hline():
+    f = QFrame(); f.setFrameShape(QFrame.Shape.HLine); f.setFrameShadow(QFrame.Shadow.Sunken); return f
+
+def _vline():
+    f = QFrame(); f.setFrameShape(QFrame.Shape.VLine); f.setFrameShadow(QFrame.Shadow.Sunken); return f
+
+def _hdr(text):
+    l = QLabel(text.upper())
+    l.setStyleSheet("color: palette(mid); font-size: 10px; font-weight: 700; letter-spacing: 0.9px;")
+    return l
+
+_PLOT_GRID = tuple(
+    (i / 140.0, math.cos(2.0 * math.pi * f / 44100.0), math.sin(2.0 * math.pi * f / 44100.0),
+     math.cos(4.0 * math.pi * f / 44100.0), math.sin(4.0 * math.pi * f / 44100.0))
+    for i, f in enumerate(60.0 * ((20000.0 / 60.0) ** (k / 140.0)) for k in range(141))
+)
+
+def _bq_db_trig(kind, c1, s1, c2, s2, f0, q, g, fs=44100.0):
+    w0 = 2.0 * math.pi * f0 / fs; cw, sw = math.cos(w0), math.sin(w0); al = sw / (2.0 * max(0.05, q)); A = 10.0 ** (g / 40.0)
+    if kind == "pk": b0, b1, b2, a0, a1, a2 = 1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A
+    elif kind == "hp": b0, b1, b2, a0, a1, a2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + al, -2 * cw, 1 - al
+    else:
+        sq = 2.0 * math.sqrt(A) * al; s = -1.0 if kind == "ls" else 1.0
+        b0 = A * ((A + 1) + s * (A - 1) * cw + sq); b1 = -2.0 * s * A * ((A - 1) + s * (A + 1) * cw); b2 = A * ((A + 1) + s * (A - 1) * cw - sq)
+        a0 = (A + 1) - s * (A - 1) * cw + sq; a1 = 2.0 * s * ((A - 1) - s * (A + 1) * cw); a2 = (A + 1) - s * (A - 1) * cw - sq
+    nr, ni = b0 + b1 * c1 + b2 * c2, -(b1 * s1 + b2 * s2)
+    dr, di = a0 + a1 * c1 + a2 * c2, -(a1 * s1 + a2 * s2)
+    return 10.0 * math.log10(max(1e-24, (nr * nr + ni * ni) / max(1e-24, dr * dr + di * di)))
+
+def _vareq_resp_trig(c1, s1, c2, s2, vol_pct, vareq_on):
+    hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, vareq_on)
+    return _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0) + _bq_db_trig("ls", c1, s1, c2, s2, lo_f, 1.25, lo_db) + _bq_db_trig("pk", c1, s1, c2, s2, mid_f, 1.60, mid_db) + _bq_db_trig("hs", c1, s1, c2, s2, 8000.0, 0.707, hi_db)
+
+class EqCanvas(QWidget):
+    def __init__(self, ctrl, on_change):
+        super().__init__(); self.ctrl, self.on_change, self.sel_disp, self.dragging, self.active_param = ctrl, on_change, 4, None, "q"
+        self.setMinimumHeight(215)
+    def _r(self): return 40, 10, self.width() - 52, self.height() - 32
+    def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(60.0, min(20000.0, f)) / 60.0) / _LOG_SPAN)
+    def _xf(self, x): l, _, w, _ = self._r(); return 60.0 * ((20000.0 / 60.0) ** max(0.0, min(1.0, (x - l) / max(1, w))))
+    def _dy(self, d): _, t, _, h = self._r(); return t + h * (0.5 - max(-15.0, min(15.0, d)) / 30.0)
+    def _yd(self, y): _, t, _, h = self._r(); return (0.5 - max(0.0, min(1.0, (y - t) / max(1, h)))) * 30.0
+    def selected_slot(self): return TONE2_DISPLAY_ORDER[self.sel_disp]
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            bands = self.ctrl.config["tone2_bands"]
+            best = min(range(8), key=lambda di: math.hypot(e.position().x() - self._fx(bands[TONE2_DISPLAY_ORDER[di]][0]), e.position().y() - self._dy(bands[TONE2_DISPLAY_ORDER[di]][2])))
+            slot = TONE2_DISPLAY_ORDER[best]
+            if math.hypot(e.position().x() - self._fx(bands[slot][0]), e.position().y() - self._dy(bands[slot][2])) < 18:
+                self.sel_disp = self.dragging = best; self.on_change(commit=False); self.update()
+    def mouseMoveEvent(self, e):
+        if self.dragging is not None:
+            b = self.ctrl.config["tone2_bands"][TONE2_DISPLAY_ORDER[self.dragging]]
+            b[0] = round(self._xf(e.position().x()), 1); b[2] = max(-12.0, min(12.0, round(self._yd(e.position().y()) * 4.0) / 4.0))
+            self.on_change(commit=True); self.update()
+    def mouseReleaseEvent(self, _): self.dragging = None
+    def wheelEvent(self, e):
+        b = self.ctrl.config["tone2_bands"][self.selected_slot()]
+        step = 1 if e.angleDelta().y() > 0 else -1
+        slot = self.selected_slot()
+        param = "gain" if (self.active_param == "q" and slot in (0, 7)) else self.active_param
+        if param == "freq":
+            b[0] = round(max(60.0, min(20000.0, b[0] * (1.03 if step > 0 else 1.0 / 1.03))), 1)
+        elif param == "gain":
+            b[2] = max(-12.0, min(12.0, round((b[2] + 0.25 * step) * 4.0) / 4.0))
+        else:
+            b[1] = max(0.10, min(10.0, round(b[1] + 0.15 * step, 2)))
+        self.on_change(commit=True); self.update()
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); l, t, w, h = self._r()
+        p.fillRect(self.rect(), QColor("#111318")); p.fillRect(l, t, w, h, QColor("#171a21")); p.setFont(QFont("Sans", 8))
+        for f in GRID_F:
+            x = int(self._fx(f)); p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
+            p.setPen(QColor("#8b95a5")); p.drawText(x - 15, t + h + 14, 30, 14, Qt.AlignmentFlag.AlignCenter, f"{f // 1000}k" if f >= 1000 else str(f))
+        for db in GRID_DB:
+            y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
+            p.setPen(QColor("#8b95a5")); p.drawText(4, y - 7, 32, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+        bands = self.ctrl.config["tone2_bands"]
+        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+            f0, q, g = bands[slot]
+            if abs(g) < 0.05 and di != self.sel_disp: continue
+            path = QPainterPath()
+            for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+                q_eff = 0.707 if slot in (0, 7) else q
+                pt = QPointF(l + w * u, self._dy(_bq_db_trig("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), c1, s1, c2, s2, f0, q_eff, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
+            c = QColor(EQ_COLORS[di]); c.setAlpha(165 if di == self.sel_disp else 65); p.setPen(QPen(c, 1.5)); p.drawPath(path)
+        vp, tp, fp = QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(l, self._dy(0.0))
+        for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+            t2 = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, 0.707 if ib in (0, 7) else q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = l + w * u
+            yv, yt = self._dy(vd), self._dy(t2 + vd)
+            vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt))
+        fp.lineTo(l + w, self._dy(0.0)); gr = QLinearGradient(0, t, 0, t + h); gr.setColorAt(0.0, QColor(56, 189, 248, 58)); gr.setColorAt(1.0, QColor(244, 63, 94, 42))
+        p.fillPath(fp, gr)
+        dp = QPainterPath()
+        hpf_now = self.ctrl.last_hpf
+        for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+            lf_prot = _bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 70.0, 0.707, 0.0)
+            hf_prot = _bq_db_trig("pk", c1, s1, c2, s2, 9250.0, 2.376, -4.0) + _bq_db_trig("hs", c1, s1, c2, s2, 16500.0, 0.707, -9.0)
+            yd = self._dy(lf_prot + hf_prot)
+            dp.moveTo(QPointF(l + w * u, yd)) if j == 0 else dp.lineTo(QPointF(l + w * u, yd))
+        p.setPen(QPen(QColor("#64748b"), 1.2, Qt.PenStyle.DotLine)); p.drawPath(dp)
+        p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
+        p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
+        p.setPen(QColor("#38bdf8")); p.drawText(l + w - 310, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "— Total Response")
+        p.setPen(QColor("#facc15")); p.drawText(l + w - 210, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "-- VarEQ Dynamic")
+        p.setPen(QColor("#94a3b8")); p.drawText(l + w - 110, t + 4, 106, 14, Qt.AlignmentFlag.AlignRight, "... Driver Bandpass")
+        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+            f0, _, g = bands[slot]; x, y, r = self._fx(f0), self._dy(g), (9 if di == self.sel_disp else 7)
+            p.setBrush(QColor(EQ_COLORS[di])); p.setPen(QPen(QColor("#ffffff" if di == self.sel_disp else "#111318"), 2)); p.drawEllipse(QPointF(x, y), r, r)
+            p.setPen(QColor("#111318")); p.setFont(QFont("Sans", 7, QFont.Weight.Bold)); p.drawText(int(x - r), int(y - r), r * 2, r * 2, Qt.AlignmentFlag.AlignCenter, str(di + 1))
 
 class ControlWindow(QDialog):
-    """Persistent Wayland-compatible DSP Control Window (zero background polling)."""
-
-    def __init__(self, controller, on_ui_sync):
+    def __init__(self, ctrl, on_sync):
         super().__init__()
-        self.controller = controller
-        self.on_ui_sync = on_ui_sync
+        self.ctrl = ctrl
+        self.on_sync = on_sync
         self.setWindowTitle(f"MacBook 12 Audio DSP v{APP_VERSION}")
         self.setWindowFlags(Qt.WindowType.Window)
-        self.setMinimumWidth(340)
+        self.setMinimumWidth(680)
 
-        root = QVBoxLayout(self)
-        root.setSpacing(10)
+        root = QVBoxLayout(self); root.setContentsMargins(14, 12, 14, 12); root.setSpacing(10)
 
-        ctrl_box = QGroupBox("Speaker DSP Controls")
-        ctrl_layout = QVBoxLayout(ctrl_box)
-        ctrl_layout.setSpacing(8)
+        top = QHBoxLayout(); top.setSpacing(10)
+        self.cb_master = QCheckBox("DSP / Auto-Routing")
+        self.cb_master.toggled.connect(lambda c: self._set("dsp_enabled", c, True))
+        top.addWidget(self.cb_master); top.addStretch(); top.addWidget(QLabel("Profile:"))
+        self.cb_profile = QComboBox(); self.cb_profile.addItems(ALL_PROFILES); self.cb_profile.setMinimumWidth(165)
+        self.cb_profile.currentTextChanged.connect(self._on_profile)
+        top.addWidget(self.cb_profile)
+        self.btn_save = QPushButton("Save Profile"); self.btn_save.clicked.connect(self._on_save)
+        top.addWidget(self.btn_save)
+        root.addLayout(top)
 
-        self.cb_dsp = QCheckBox("Enable Speaker DSP (Master)")
-        self.cb_adaptive = QCheckBox("Volume-Adaptive Equal-Loudness EQ")
-        self.cb_dsp.toggled.connect(lambda c: self._toggle("dsp_enabled", c, True))
-        self.cb_adaptive.toggled.connect(lambda c: self._toggle("adaptive_volume", c, False))
-        ctrl_layout.addWidget(self.cb_dsp)
-        ctrl_layout.addWidget(self.cb_adaptive)
+        self.tabs = QTabWidget()
 
-        self.cb_bass, self.sl_bass = self._add_slider_row(
-            ctrl_layout, "Bass Warmth (150 Hz)", "bass_boost", "bass_db", 0.0, 8.0, 0.5
+        t1 = QWidget(); c1 = QHBoxLayout(t1); c1.setContentsMargins(12, 12, 12, 12); c1.setSpacing(18)
+        l1 = QVBoxLayout(); l1.setSpacing(10); l1.addWidget(_hdr("Loudness & Multiband Dynamics"))
+        self.cb_vareq = QCheckBox("Adaptive Loudness")
+        self.cb_vareq.toggled.connect(lambda c: self._set("vareq_enabled", c))
+        row_mb = QHBoxLayout(); row_mb.setSpacing(10)
+        self.cb_comp = QCheckBox("Multiband Dynamics")
+        self.cb_comp.toggled.connect(lambda c: self._set("comp_enabled", c))
+        self.rb_norm = QRadioButton("Normal")
+        self.rb_mid = QRadioButton("Midnight")
+        self.bg_comp = QButtonGroup(self)
+        self.bg_comp.addButton(self.rb_norm); self.bg_comp.addButton(self.rb_mid)
+        self.rb_norm.toggled.connect(lambda c: self._set("comp_mode", "Normal") if c else None)
+        self.rb_mid.toggled.connect(lambda c: self._set("comp_mode", "Midnight") if c else None)
+        row_mb.addWidget(self.cb_comp); row_mb.addStretch()
+        row_mb.addWidget(self.rb_norm); row_mb.addWidget(self.rb_mid)
+        self.cb_norm = QCheckBox("Loudness Normalizer (RMS)")
+        self.cb_norm.toggled.connect(lambda c: self._set("norm_enabled", c))
+        l1.addWidget(self.cb_vareq); l1.addLayout(row_mb); l1.addWidget(self.cb_norm); l1.addStretch()
+
+        r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Array & Bass"))
+        self.lbl_vb, self.sl_vb = self._slider(r1, "Virtual Bass Exciter", 0, 100, 1.0, "virtbass_pct")
+        self.cb_width, self.sl_width = self._slider(r1, "Outer Stage Width", 0, 75, 0.1, "width_db", "width_enabled")
+        lbl_arr = QLabel("Active 2-Way Split (2250 Hz LR2): Inner RL/RR Woofers • Outer FL/FR Tweeters")
+        lbl_arr.setStyleSheet("color: palette(mid); font-size: 11px;")
+        lbl_arr.setWordWrap(True)
+        r1.addWidget(lbl_arr); r1.addStretch()
+        c1.addLayout(l1, 1); c1.addWidget(_vline()); c1.addLayout(r1, 1)
+        self.tabs.addTab(t1, "General")
+
+        t4 = QWidget(); v4 = QVBoxLayout(t4); v4.setContentsMargins(10, 10, 10, 10); v4.setSpacing(8)
+        pills = QHBoxLayout(); pills.setSpacing(4)
+        self.eq_pills = []
+        for di in range(8):
+            b = QPushButton(); b.setCheckable(True); b.setStyleSheet("font-size: 11px; padding: 3px 5px;")
+            b.clicked.connect(lambda _, idx=di: (setattr(self.eq_canvas, "sel_disp", idx), self.sync_widgets(), self.eq_canvas.update()))
+            pills.addWidget(b, 1); self.eq_pills.append(b)
+        v4.addLayout(pills)
+
+        self.eq_canvas = EqCanvas(self.ctrl, self._on_canvas_change)
+        v4.addWidget(self.eq_canvas, 1)
+
+        insp = QHBoxLayout(); insp.setSpacing(8)
+        self.lbl_eq_sel = QLabel("Band 5:")
+        self.lbl_eq_sel.setStyleSheet("font-weight: 600;")
+        self.sp_eq_f = QDoubleSpinBox(); self.sp_eq_f.setRange(60.0, 20000.0); self.sp_eq_f.setDecimals(1); self.sp_eq_f.setSingleStep(10.0); self.sp_eq_f.setSuffix(" Hz")
+        self.sp_eq_g = QDoubleSpinBox(); self.sp_eq_g.setRange(-12.0, 12.0); self.sp_eq_g.setDecimals(2); self.sp_eq_g.setSingleStep(0.25); self.sp_eq_g.setSuffix(" dB")
+        self.sp_eq_q = QDoubleSpinBox(); self.sp_eq_q.setRange(0.10, 10.00); self.sp_eq_q.setDecimals(2); self.sp_eq_q.setSingleStep(0.05); self.sp_eq_q.setPrefix("Q ")
+        self.sl_eq_fine = ClickSlider(Qt.Orientation.Horizontal); self.sl_eq_fine.setRange(0, 1000)
+
+        self.sp_eq_f.valueChanged.connect(lambda v: (self._set_eq_param("freq"), self._set_t2(self.eq_canvas.selected_slot(), 0, v)))
+        self.sp_eq_g.valueChanged.connect(lambda v: (self._set_eq_param("gain"), self._set_t2(self.eq_canvas.selected_slot(), 2, v)))
+        self.sp_eq_q.valueChanged.connect(lambda v: (self._set_eq_param("q"), self._set_t2(self.eq_canvas.selected_slot(), 1, v)))
+        for sp, key in ((self.sp_eq_f, "freq"), (self.sp_eq_g, "gain"), (self.sp_eq_q, "q")):
+            sp.installEventFilter(self)
+            sp.setProperty("eq_param", key)
+        self.sl_eq_fine.valueChanged.connect(self._on_fine_slider)
+
+        insp.addWidget(self.lbl_eq_sel); insp.addWidget(self.sp_eq_f); insp.addWidget(self.sp_eq_g); insp.addWidget(self.sp_eq_q)
+        insp.addWidget(self.sl_eq_fine, 1)
+        v4.addLayout(insp)
+
+        utils = QHBoxLayout(); utils.setSpacing(6)
+        for btxt, fn in [
+            ("+1 dB Low Shelf", lambda: self._set_t2(0, 2, min(12.0, self.ctrl.config["tone2_bands"][0][2] + 1.0))),
+            ("Apple Default", self._apple_t2),
+            ("Flatten (ISO)", self._flat_t2),
+            ("Smooth Curve", self._smooth_t2),
+            ("+1 dB High Shelf", lambda: self._set_t2(7, 2, min(12.0, self.ctrl.config["tone2_bands"][7][2] + 1.0))),
+        ]:
+            b = QPushButton(btxt); b.clicked.connect(fn); utils.addWidget(b, 1)
+        v4.addLayout(utils)
+        self.tabs.addTab(t4, "Equalizer")
+
+        t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
+        nav = QListWidget(); nav.setFixedWidth(155)
+        nav.addItems(["Signal Path & Rates", "Live DSP State", "Hardware & Driver", "About"])
+        st = QStackedWidget()
+        self.lbl_path = QLabel(""); self.lbl_dsp = QLabel(""); self.lbl_hw = QLabel("")
+        for lbl in (self.lbl_path, self.lbl_dsp, self.lbl_hw):
+            lbl.setStyleSheet("font-family: monospace; font-size: 11px;")
+        lbl_about = QLabel(
+            f"MacBook 12 Audio DSP v{APP_VERSION}\n\n"
+            "System-wide PipeWire 4-channel speaker DSP engineered for the 12-inch Retina\n"
+            "MacBook (MacBook8,1 / MacBook9,1 / MacBook10,1 — Cirrus Logic CS4208).\n"
+            "Implements Apple CoreAudio 2-way active driver roles & dynamic loudness."
         )
-        self.cb_sub, self.sl_sub = self._add_slider_row(
-            ctrl_layout, "Sub-Harmonic Bass (28-115 Hz -> 145-310 Hz)", "sub_harm_enabled", "sub_harm_pct", 0.0, 100.0, 5.0
-        )
-        self.cb_voice, self.sl_voice = self._add_slider_row(
-            ctrl_layout, "Voice Clarity (2.8 kHz)", "voice_clarity", "voice_db", 0.0, 6.0, 0.5
-        )
-        self.cb_width, self.sl_width = self._add_slider_row(
-            ctrl_layout, "Stereo Stage Widening (Coming in v0.4.0)", "width_enabled", "width_db", 0.0, 7.5, 0.5
-        )
-        self.cb_width.setEnabled(False)
-        self.sl_width.setEnabled(False)
-        root.addWidget(ctrl_box)
+        for title, w in [
+            ("Active Client Chain & Sample Formats", self.lbl_path),
+            ("Real-Time DSP Engine Parameters", self.lbl_dsp),
+            ("Hardware Codec & Driver Protection", self.lbl_hw),
+            ("Project Information", lbl_about),
+        ]:
+            pg = QWidget(); pl = QVBoxLayout(pg); pl.addWidget(_hdr(title)); pl.addWidget(w); pl.addStretch(); st.addWidget(pg)
+        nav.currentRowChanged.connect(st.setCurrentIndex); nav.setCurrentRow(0)
+        h5.addWidget(nav); h5.addWidget(st, 1)
+        self.tabs.addTab(t5, "Advanced")
 
-        self.info_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
-        self.info_lbl.setStyleSheet("color: palette(mid); font-size: 11px;")
-        self.info_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        root.addWidget(self.info_lbl)
+        root.addWidget(self.tabs); root.addWidget(_hline())
+        ft = QHBoxLayout()
+        self.footer_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
+        self.footer_lbl.setStyleSheet("color: palette(mid); font-size: 11px;")
+        ft.addWidget(self.footer_lbl); ft.addStretch()
+        b_rst = QPushButton("Reset Profile"); b_rst.clicked.connect(lambda: self._on_profile(self.ctrl.config["active_profile"]))
+        b_cls = QPushButton("Close"); b_cls.clicked.connect(self.hide)
+        ft.addWidget(b_rst); ft.addWidget(b_cls); root.addLayout(ft)
 
-        btn_row = QHBoxLayout()
-        reset_btn = QPushButton("Reset Defaults")
-        reset_btn.clicked.connect(self.reset_defaults)
-        btn_row.addWidget(reset_btn)
-        btn_row.addStretch()
-        close_btn = QPushButton("Close")
-        close_btn.clicked.connect(self.hide)
-        btn_row.addWidget(close_btn)
-        root.addLayout(btn_row)
+        self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(35)
+        self._sync_timer.timeout.connect(self._flush_sync)
+        self.tel_timer = QTimer(self); self.tel_timer.setInterval(1000)
+        self.tel_timer.timeout.connect(self._refresh_telemetry)
+        self.tabs.currentChanged.connect(self._on_tab_change)
 
-    def _add_slider_row(self, parent_layout, label_prefix, toggle_key, val_key, min_val, max_val, step_size):
-        line = QFrame()
-        line.setFrameShape(QFrame.Shape.HLine)
-        line.setFrameShadow(QFrame.Shadow.Sunken)
-        parent_layout.addWidget(line)
+    def _slider(self, layout, label, lo, hi, scale, key, toggle_key=None):
+        box = QVBoxLayout(); box.setSpacing(3)
+        w = QCheckBox(label) if toggle_key else QLabel(label)
+        sl = ClickSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi)
+        sl.setTickPosition(QSlider.TickPosition.TicksBelow); sl.setTickInterval(max(1, (hi - lo) // 8))
+        if toggle_key:
+            w.toggled.connect(lambda c: self._set(toggle_key, c))
+        sl.valueChanged.connect(lambda v: self._set(key, v * scale))
+        box.addWidget(w); box.addWidget(sl); layout.addLayout(box)
+        return w, sl
 
-        cb = QCheckBox(label_prefix)
-        slider = ClickSlider(Qt.Orientation.Horizontal)
-        slider.setRange(int(round(min_val / step_size)), int(round(max_val / step_size)))
-        slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        slider.setTickInterval(1)
-        slider.setSingleStep(1)
-        slider.setPageStep(1)
+    def _on_tab_change(self, idx):
+        if self.isVisible() and idx == 2:
+            self._refresh_telemetry(); self.tel_timer.start()
+        else:
+            self.tel_timer.stop()
 
-        cb.toggled.connect(lambda c: self._toggle(toggle_key, c, False))
-        slider.valueChanged.connect(lambda step: self._slide(toggle_key, val_key, step * step_size))
+    def _refresh_telemetry(self):
+        t = self.ctrl.get_telemetry()
+        self.lbl_path.setText(t["path"]); self.lbl_dsp.setText(t["dsp"]); self.lbl_hw.setText(t["hw"])
 
-        parent_layout.addWidget(cb)
-        parent_layout.addWidget(slider)
-        return cb, slider
+    def _set(self, key, val, routing=False):
+        self.ctrl.config[key] = val
+        if routing:
+            self.ctrl.save_config(); self.ctrl.sync(force_routing=True); self.on_sync()
+        else:
+            self.sync_widgets(); self._sync_timer.start()
 
-    def _toggle(self, key, checked, force_routing):
-        self.controller.config[key] = checked
-        self.controller.save_config()
-        self.controller.sync(force_routing=force_routing)
-        self.on_ui_sync()
+    def eventFilter(self, obj, event):
+        if event.type() == event.Type.FocusIn and obj.property("eq_param"):
+            self._set_eq_param(obj.property("eq_param"))
+        return super().eventFilter(obj, event)
 
-    def _slide(self, toggle_key, val_key, val_db):
-        self.controller.config[val_key] = val_db
-        if val_db > 0.0 and not self.controller.config[toggle_key]:
-            self.controller.config[toggle_key] = True
-        self.controller.save_config()
-        self.controller.sync(force_routing=False)
-        self.on_ui_sync()
+    def _set_eq_param(self, param):
+        if self.eq_canvas.active_param != param:
+            self.eq_canvas.active_param = param
+            self.sync_widgets()
 
-    def reset_defaults(self):
-        self.controller.config.update(DEFAULT_CONFIG)
-        self.controller.save_config()
-        self.controller.sync(force_routing=True)
-        self.on_ui_sync()
+    def _on_fine_slider(self, pos):
+        slot = self.eq_canvas.selected_slot()
+        p = self.eq_canvas.active_param
+        t = pos / 1000.0
+        if p == "q" and slot in (0, 7):
+            p = "gain"
+        if p == "freq":
+            self._set_t2(slot, 0, round(60.0 * ((20000.0 / 60.0) ** t), 1))
+        elif p == "gain":
+            self._set_t2(slot, 2, round((-12.0 + 24.0 * t) * 4.0) / 4.0)
+        else:
+            self._set_t2(slot, 1, round(0.10 + 9.90 * t, 2))
+
+    def _flush_sync(self):
+        self.ctrl.save_config()
+        self.ctrl.apply_params(self.ctrl.last_vol)
+
+    def _on_canvas_change(self, commit=True):
+        self.sync_widgets()
+        if commit:
+            self._sync_timer.start()
+
+    def _set_t2(self, slot, field_idx, val):
+        self.ctrl.config["tone2_bands"][slot][field_idx] = round(float(val), 3)
+        self.sync_widgets()
+        self._sync_timer.start()
+
+    def _apple_t2(self):
+        self.ctrl.config["tone2_bands"] = [list(b) for b in TONE2_APPLE]
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+
+    def _smooth_t2(self):
+        bands = self.ctrl.config["tone2_bands"]
+        cur_g = [b[2] for b in bands]
+        cur_q = [b[1] for b in bands]
+        for i in range(8):
+            sm_g = 0.25 * cur_g[max(0, i - 1)] + 0.5 * cur_g[i] + 0.25 * cur_g[min(7, i + 1)]
+            sm_q = 0.25 * cur_q[max(0, i - 1)] + 0.5 * cur_q[i] + 0.25 * cur_q[min(7, i + 1)]
+            bands[i][2] = round(sm_g * 4.0) / 4.0
+            bands[i][1] = 0.707 if i in (0, 7) else round(sm_q, 2)
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+
+    def _flat_t2(self):
+        self.ctrl.config["tone2_bands"] = [list(b) for b in ISO_8BAND_FLAT]
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+
+    def _on_profile(self, name):
+        self.ctrl.apply_profile(name); self.on_sync()
+
+    def _on_save(self):
+        self.ctrl.save_user_profile(); self.on_sync()
 
     def sync_widgets(self):
-        cfg = self.controller.config
-        pairs = [
-            (self.cb_dsp, cfg["dsp_enabled"]),
-            (self.cb_adaptive, cfg["adaptive_volume"]),
-            (self.cb_bass, cfg["bass_boost"]),
-            (self.cb_sub, cfg["sub_harm_enabled"]),
-            (self.cb_voice, cfg["voice_clarity"]),
-            (self.cb_width, cfg["width_enabled"]),
-        ]
-        for w, val in pairs:
-            w.blockSignals(True)
-            w.setChecked(val)
-            w.blockSignals(False)
+        c = self.ctrl.config
+        self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
+        self.cb_profile.blockSignals(True); self.cb_profile.setCurrentText(c["active_profile"]); self.cb_profile.blockSignals(False)
+        self.btn_save.setEnabled(c["active_profile"] in ("User 1", "User 2"))
 
-        self.cb_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB @ 150 Hz)")
-        self.cb_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}% • 28-115 Hz)")
-        self.cb_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB @ 2.8 kHz)")
-        self.cb_width.setText("Stereo Stage Widening (Coming in v0.4.0)")
+        comp_on = bool(c.get("comp_enabled", True))
+        is_mid = c.get("comp_mode") == "Midnight"
+        for w, val in [(self.cb_vareq, c["vareq_enabled"]), (self.cb_width, c["width_enabled"]),
+                       (self.cb_comp, comp_on), (self.cb_norm, c["norm_enabled"])]:
+            w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
 
-        for sl, key, step in [
-            (self.sl_bass, "bass_db", 0.5),
-            (self.sl_sub, "sub_harm_pct", 5.0),
-            (self.sl_voice, "voice_db", 0.5),
-            (self.sl_width, "width_db", 0.5),
-        ]:
-            sl.blockSignals(True)
-            sl.setValue(int(round(cfg[key] / step)))
-            sl.blockSignals(False)
+        self.rb_norm.blockSignals(True); self.rb_mid.blockSignals(True)
+        self.rb_norm.setChecked(not is_mid); self.rb_mid.setChecked(is_mid)
+        self.rb_norm.setEnabled(comp_on); self.rb_mid.setEnabled(comp_on)
+        self.rb_norm.blockSignals(False); self.rb_mid.blockSignals(False)
+
+        self.cb_width.setText(f"Outer Stage Width (+{c['width_db']:.1f} dB)")
+        self.lbl_vb.setText(f"Virtual Bass Exciter ({c['virtbass_pct']:.0f}%)")
+
+        for sl, val in [(self.sl_width, int(round(c["width_db"] * 10))),
+                        (self.sl_vb, int(round(c["virtbass_pct"]))),
+                        ]:
+            sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
+
+        bands = c["tone2_bands"]
+        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+            f0 = bands[slot][0]
+            self.eq_pills[di].setChecked(di == self.eq_canvas.sel_disp)
+            self.eq_pills[di].setText(f"{di + 1}: {f0/1000:.1f}kHz" if f0 >= 1000 else f"{di + 1}: {int(f0)}Hz")
+        sel_di = self.eq_canvas.sel_disp
+        sel_slot = self.eq_canvas.selected_slot()
+        is_shelf = sel_slot in (0, 7)
+        if is_shelf and self.eq_canvas.active_param == "q":
+            self.eq_canvas.active_param = "gain"
+        self.sp_eq_q.setEnabled(not is_shelf)
+        f0, q_val, gain = bands[sel_slot]
+        self.lbl_eq_sel.setText(f"Band {sel_di + 1}:")
+        for w, val in [(self.sp_eq_f, f0), (self.sp_eq_g, gain), (self.sp_eq_q, 0.707 if is_shelf else q_val)]:
+            w.blockSignals(True); w.setValue(val); w.blockSignals(False)
+        ap = self.eq_canvas.active_param
+        spos = int(round((math.log10(max(60.0, f0) / 60.0) / _LOG_SPAN) * 1000)) if ap == "freq" else (
+            int(round(((gain + 12.0) / 24.0) * 1000)) if ap == "gain" else int(round(((q_val - 0.10) / 9.90) * 1000)))
+        self.sl_eq_fine.blockSignals(True); self.sl_eq_fine.setValue(max(0, min(1000, spos))); self.sl_eq_fine.blockSignals(False)
+        self.eq_canvas.update()
 
     def showEvent(self, event):
         super().showEvent(event)
         self.sync_widgets()
+        self._on_tab_change(self.tabs.currentIndex())
 
+    def hideEvent(self, event):
+        self.tel_timer.stop()
+        super().hideEvent(event)
 
 class MacBookDspTray(QSystemTrayIcon):
-    """System tray icon with dynamic toggle labels and persistent Control Window."""
-
     def __init__(self, app):
         super().__init__()
         self.app = app
-        self.controller = DspController()
-        self.window = ControlWindow(self.controller, self.sync_all_ui)
+        self.ctrl = DspController()
+        self.win = ControlWindow(self.ctrl, self.sync_ui)
 
-        self.icon_active = self._load_icon("macbook12-dsp.svg", "audio-card")
-        self.icon_off = self._load_icon("macbook12-dsp-off.svg", "audio-volume-muted")
+        p_on = ICON_DIR / "macbook12-dsp.svg"
+        p_off = ICON_DIR / "macbook12-dsp-off.svg"
+        self.icon_on = QIcon(str(p_on)) if p_on.exists() else QIcon.fromTheme("audio-card")
+        self.icon_off = QIcon(str(p_off)) if p_off.exists() else QIcon.fromTheme("audio-volume-muted")
 
-        self.app.setWindowIcon(self.icon_active)
-        self.window.setWindowIcon(self.icon_active)
-        self.setIcon(self.icon_active)
-        self.setToolTip(f"MacBook 12 Audio DSP v{APP_VERSION}")
+        self.app.setWindowIcon(self.icon_on); self.win.setWindowIcon(self.icon_on); self.setIcon(self.icon_on)
 
         self.menu = QMenu()
-
-        self.status_action = QAction(f"MacBook 12 DSP v{APP_VERSION} — Initializing...")
-        self.status_action.setEnabled(False)
-        self.menu.addAction(self.status_action)
-
-        open_action = QAction("Open DSP Controls...")
-        open_action.triggered.connect(self.open_window)
-        self.menu.addAction(open_action)
+        self.act_status = self.menu.addAction(f"MacBook 12 DSP v{APP_VERSION}")
+        self.act_status.setEnabled(False)
         self.menu.addSeparator()
 
-        self.act_dsp = self._make_toggle("Enable Speaker DSP", "dsp_enabled", force_routing=True)
-        self.act_adaptive = self._make_toggle("Volume-Adaptive EQ", "adaptive_volume")
-        self.act_bass = self._make_toggle("Bass Warmth", "bass_boost")
-        self.act_sub = self._make_toggle("Sub-Harmonic Bass", "sub_harm_enabled")
-        self.act_voice = self._make_toggle("Voice Clarity", "voice_clarity")
-        self.act_width = self._make_toggle("Stereo Stage Widening (v0.4.0)", "width_enabled")
-        self.act_width.setEnabled(False)
+        self.act_master = self.menu.addAction("DSP / Auto-Routing")
+        self.act_master.setCheckable(True)
+        self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
+
+        prof_menu = self.menu.addMenu("Active Profile")
+        self.prof_acts = {}
+        for name in ALL_PROFILES:
+            a = prof_menu.addAction(name)
+            a.setCheckable(True)
+            a.triggered.connect(lambda _, n=name: (self.ctrl.apply_profile(n), self.sync_ui()))
+            self.prof_acts[name] = a
 
         self.menu.addSeparator()
-        quit_action = QAction("Quit Tray Controller")
-        quit_action.triggered.connect(self.quit_app)
-        self.menu.addAction(quit_action)
+        self.menu.addAction("Settings...", self.open_win)
 
         self.setContextMenu(self.menu)
-        self.activated.connect(self.on_tray_click)
-        self.controller.state_changed.connect(self.on_state_changed)
+        self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
-        self.sync_all_ui()
-        self.show()
-        QTimer.singleShot(1200, lambda: self.controller.sync(force_routing=True))
-        self.controller.start_listener()
+        self.sync_ui(); self.show()
+        QTimer.singleShot(1000, lambda: self.ctrl.sync(force_routing=True))
+        self.ctrl.start_listener()
 
-    def open_window(self):
-        self.window.sync_widgets()
-        self.window.show()
-        self.window.raise_()
-        self.window.activateWindow()
+    def _tog(self, key, val, routing=False):
+        self.ctrl.config[key] = val; self.ctrl.save_config(); self.ctrl.sync(force_routing=routing); self.sync_ui()
 
-    def sync_all_ui(self):
-        cfg = self.controller.config
-        self.act_dsp.setChecked(cfg["dsp_enabled"])
-        self.act_adaptive.setChecked(cfg["adaptive_volume"])
-        self.act_bass.setChecked(cfg["bass_boost"])
-        self.act_sub.setChecked(cfg["sub_harm_enabled"])
-        self.act_voice.setChecked(cfg["voice_clarity"])
-        self.act_width.setChecked(cfg["width_enabled"])
+    def open_win(self):
+        self.win.sync_widgets(); self.win.show(); self.win.raise_(); self.win.activateWindow()
 
-        self.act_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB)")
-        self.act_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}%)")
-        self.act_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB)")
-        self.act_width.setText("Stereo Stage Widening (Coming in v0.4.0)")
-        self.window.sync_widgets()
+    def sync_ui(self):
+        c = self.ctrl.config
+        self.act_master.setChecked(c["dsp_enabled"])
+        for name, act in self.prof_acts.items():
+            act.setChecked(c["active_profile"] == name)
+        self.win.sync_widgets()
 
-    def _load_icon(self, filename, fallback_theme):
-        icon_path = ICON_DIR / filename
-        if icon_path.exists():
-            return QIcon(str(icon_path))
-        return QIcon.fromTheme(fallback_theme)
-
-    def _make_toggle(self, label, key, force_routing=False):
-        action = QAction(label)
-        action.setCheckable(True)
-        action.triggered.connect(lambda checked: self.on_toggle(key, checked, force_routing))
-        self.menu.addAction(action)
-        return action
-
-    def on_toggle(self, key, checked, force_routing):
-        self.controller.config[key] = checked
-        self.controller.save_config()
-        self.controller.sync(force_routing=force_routing)
-        self.sync_all_ui()
-
-    def on_tray_click(self, reason):
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            if self.window.isVisible():
-                self.window.hide()
-            else:
-                self.open_window()
-
-    def on_state_changed(self, status_text, is_active):
-        self.status_action.setText(status_text)
-        self.setToolTip(f"MacBook 12 DSP v{APP_VERSION}: {status_text}")
-        self.setIcon(self.icon_active if is_active else self.icon_off)
-        mode = self.controller.mode
-        if mode == "headphones":
-            self.window.info_lbl.setText("CS4208 Analog Headphones • DSP Bypassed")
-        elif mode == "bypassed":
-            self.window.info_lbl.setText("CS4208 4-Channel TDM • DSP Bypassed")
-        elif is_active:
-            self.window.info_lbl.setText("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
-        else:
-            self.window.info_lbl.setText("External Output • DSP Paused")
-
-    def quit_app(self):
-        self.controller.stop()
-        self.app.quit()
-
+    def on_state(self, text, active):
+        label = f"MacBook 12 DSP - {text}"
+        self.act_status.setText(label)
+        self.setToolTip(label)
+        self.setIcon(self.icon_on if active else self.icon_off)
+        self.win.footer_lbl.setText(text)
+        if self.win.isVisible():
+            self.win.eq_canvas.update()
 
 def main():
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     tray = MacBookDspTray(app)
     sys.exit(app.exec())
-
 
 if __name__ == "__main__":
     main()

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller — v0.3.0
+# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller
 # ==============================================================================
 # ARCHITECTURE:
 #   - Global PipeWire DSP & Clock configs (`config/*.conf`) are installed
@@ -62,7 +62,7 @@ check_deps() {
   fi
 
   # `-L` is required so `find` follows `/usr/lib64` symlinks on Fedora/Ultramarine
-  for so in fast_lookahead_limiter_1913.so sc4m_1916.so harmonic_gen_1220.so; do
+  for so in fast_lookahead_limiter_1913.so sc4_1882.so sc4m_1916.so sc3_1427.so harmonic_gen_1220.so; do
     if ! find -L /usr/lib /usr/lib64 /usr/local/lib -maxdepth 3 -name "$so" 2>/dev/null | grep -q .; then
       echo "Error: Required SWH LADSPA plugin ($so) not found."
     echo "  Fedora/Ultramarine: sudo dnf install ladspa-swh-plugins"
@@ -95,13 +95,32 @@ ensure_surround_profile() {
     return
   fi
 
-  echo "[*] Setting $card profile to analog-surround-40..."
-  pactl set-card-profile "$card" output:analog-surround-40 2>/dev/null || true
+  local cur_prof
+  cur_prof=$(pactl list cards | awk '/pci-0000_00_1f\.3/{f=1} f && /Active Profile:/{print $3; exit}')
+  if [[ "$cur_prof" == output:analog-surround-40* ]]; then
+    echo "[*] Keeping active 4-channel card profile ($cur_prof)..."
+    return
+  fi
+
+  local target_prof="output:analog-surround-40"
+  if pactl list cards | grep -q "output:analog-surround-40+input:analog-stereo"; then
+    target_prof="output:analog-surround-40+input:analog-stereo"
+  fi
+  echo "[*] Setting $card profile to $target_prof..."
+  pactl set-card-profile "$card" "$target_prof" 2>/dev/null || true
+}
+
+configure_kde_volume_step() {
+  if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
+    echo "[*] Setting KDE Plasma volume step to 6.25% (16 ticks, matching macOS HUD)..."
+    kwriteconfig6 --file plasmarc --group General --key VolumeStep 6.25 2>/dev/null || true
+  fi
 }
 
 install_dsp() {
   check_deps
   ensure_surround_profile
+  configure_kde_volume_step
 
   echo "[*] Installing system-wide PipeWire DSP configuration (requires sudo)..."
   # Remove any legacy user-level DSP config so PipeWire never loads a duplicate sink
@@ -135,6 +154,12 @@ install_dsp() {
   echo "[+] Install complete! System-wide DSP and userspace tray controller are active."
 }
 
+unconfigure_kde_volume_step() {
+  if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
+    kwriteconfig6 --file plasmarc --group General --key VolumeStep --delete 2>/dev/null || true
+  fi
+}
+
 uninstall_dsp() {
   echo "[*] Stopping and disabling userspace tray service..."
   systemctl --user disable --now macbook12-dsp.service 2>/dev/null || true
@@ -148,6 +173,7 @@ uninstall_dsp() {
         "$SYSTEMD_DIR/macbook12-dsp.service" \
         "$HOME/.local/state/wireplumber/default-nodes"
   rm -rf "$HOME/.local/share/macbook12-dsp"
+  unconfigure_kde_volume_step
 
   systemctl --user daemon-reload
   echo "[*] Restarting PipeWire and WirePlumber..."

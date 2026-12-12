@@ -1,45 +1,23 @@
-# Changelog
+## v0.5.0 (2026-12-12)
 
-All notable changes to macbook12-audiodsp are documented in this file.
+- **Official Apple `D20` (`AID22`) Acoustic Baseline:**
+  - Replaced `Norm` with stereo sidechain-filtered `sc3_1427` (`55.0 Hz` detector HPF, `5.56 ms` attack, `100.0 ms` release, `-12.0 dB` target, `3.0:1` ratio, `1.0 dB` knee, `+4.0 dB` makeup).
+  - Matched Apple's exact `AID22` 4-anchor `VarEQ` loudness curve (`55–70 Hz` `12 dB/oct` HPF, `+16.0 -> -6.0 dB` low-shelf, `200–230 Hz` mud dip, `8000 Hz` high-shelf) and `Comp` ratios/makeups (`50.0 ms` release, `1.0 dB` knee) with post-dynamics volume-relative threshold tracking.
+  - Switched the `2250 Hz` active 2-way crossover to `12 dB/oct` `LR2` (`Q = 0.500`) with inverted tweeter polarity for `0°` phase-coherent midrange summing, and added `Buzz` (`22.4 ms`, `7.57:1`) LF and `ControlFreakHF` (`29.0 ms`, `2.0:1`) HF dynamic protection guards.
+  - Configured KDE Plasma desktop volume step to `6.25%` (16 ticks) in `manage.sh` and baked 65% `Apple-Like` defaults into `config/macbook12-dsp.conf`.
+- **Interactive REW-Style 8-Band Parametric EQ & Streamlined 3-Tab UI:**
+  - Consolidated into a clean 3-tab PyQt6 window (`General`, `Equalizer`, `Advanced`) featuring a 60 FPS REW-style 8-band parametric EQ canvas (`60 Hz – 20 kHz`) with live `-- VarEQ Dynamic` and `... Driver Bandpass` overlays.
+  - Mapped Bands 2–7 to Apple's `Tone2` contour filters and Bands 1 & 8 to dedicated Low/High Shelves (`Q = 0.707` locked), paired with a context-aware `Freq / Gain / Q` fine-tune slider and wheel control.
+  - Streamlined the system tray menu (`DSP / Auto-Routing`, `Active Profile`, `Settings...`) with thread-safe `QueuedConnection` D-Bus updates and hardware mute sync.
 
-## v0.3.1 (2026-12-11)
-### Fixed
-- **Sub-Harmonic Bass Excursion:** Raised sidechain upper bandpass to `190–330 Hz` (`-9.5 dBFS` limit, exponential `0.48` max blend) to eliminate mechanical excursion on heavy `50–65 Hz` sub-kicks.
-
-### Changed
-- **Stereo Stage Widening UI:** Disabled/greyed out in the Control Window and tray menu (`Coming in v0.4.0`) pending the clean-slate 4-channel `D20`-inspired DSP rewrite.
-
+## v0.4.0 (2026-12-11)
 ### Added
-- **Apple CoreAudio `D20` Reference (`docs/APPLE_COREAUDIOD_REFERENCE.md`):** Decoded 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1`) 4-channel speaker and dual-microphone AudioUnit parameter tables (`Tone2`, `Tone3`, `VarEQ`, `VirtBass`, `Comp`, `SpeakerProtect`).
+- Clean-slate 4-channel PipeWire speaker graph (`config/macbook12-dsp.conf`) with post-dynamics In-DSP Master Volume (`monitor.channel-volumes = false`), 4-tab PyQt6 Control Window, 7 profiles (`Apple-Like`, `Music`, `Movie`, `Broadcast`, `Workstation`, `User 1`, `User 2`), and live telemetry.
 
-## v0.3.0 (2026-12-11)
+## v0.3.0 – v0.3.1 (2026-12-11)
+### Added & Fixed
+- Mono Chebyshev sub-harmonic bass synthesis (`190–330 Hz`), smoothed `0.24s` output limiters, and initial CoreAudio `D20` table extraction.
+
+## v0.1.0 – v0.2.1 (2026-12-10)
 ### Added
-- Mono Psychoacoustic Sub-Harmonic Bass synthesis (28-115 Hz sidechain extraction, 8:1 SC4M dynamic leveling, Chebyshev 2nd-5th harmonic generation, 145-310 Hz LR4 bandpass, and dedicated -3.0 dBFS brickwall limiter).
-- Live Sub-Harmonic Bass toggle and 0%-100% slider in the Control Window and system tray menu, plus expanded slider ceilings across Bass Warmth, Voice Clarity, and Stereo Stage Widening.
-
-### Fixed
-- Smoothed per-channel output lookahead limiter release time from 0.08s to 0.24s to eliminate transient clicking on heavy 808/sub-bass tracks.
-- Improved PipeWire `effect_input.macbook12_dsp` node resolution on startup and PipeWire restarts.
-
-### Known Issues (Scheduled for v0.4)
-- **Stereo Stage Widening:** Currently decoupled/non-functional in `v0.3.0` (UI control retained; scheduled redesign in `v0.4`).
-- **Sub-Harmonic Bass Excursion:** Needs dramatic bandpass & harmonic-gain retuning (`145 Hz` lower bound still induces mechanical excursion on heavy `50–65 Hz` sub-kicks even at low blend percentages).
-
-## v0.2.1 (2026-12-10)
-### Changed
-- Applied custom macbook12-dsp.svg window icon and dynamic routing footer to the Control Window.
-
-## v0.2.0 (2026-12-10)
-### Added
-- Outer-Edge Stereo Stage Widening (350 Hz LR4 crossover, Mid-Side expansion 0.0 to +4.5 dB on outer FL/FR drivers, center-anchored inner RL/RR drivers).
-- Persistent DSP Control Window with click-to-tick sliders, Reset Defaults button, and dynamic tray menu labels.
-
-## v0.1.1 (2026-12-10)
-### Documentation
-- Added comprehensive architectural, acoustic, and REW empirical rationale comments across config/macbook12-dsp.conf, config/99-macbook12-clock.conf, src/macbook12_dsp_tray.py, and manage.sh.
-
-## v0.1.0 (2026-12-10)
-### Added
-- System-wide PipeWire 4-channel filter chain (135 Hz LR4 excursion protection, unibody chassis EQ, 44.1 kHz clock, and -1.5 dBFS lookahead limiter).
-- PyQt6 system tray controller with live toggles, volume-adaptive EQ, and automatic headphone/external output bypass.
-- Cross-distro installer script (manage.sh).
+- Initial system-wide PipeWire 4-channel filter chain, outer-edge stereo stage widening, PyQt6 system tray controller, automatic headphone/external sink bypass, and cross-distro `manage.sh` installer.

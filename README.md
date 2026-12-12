@@ -1,80 +1,85 @@
-# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.3.1`)
+# MacBook10,1 (12-inch Retina) Linux Audio DSP
 
-System-wide PipeWire 4-channel speaker DSP profile and companion system tray controller for the 12-inch MacBook (`MacBook10,1` / A1534) on Linux.
+System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for the 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1` — Cirrus Logic CS4208) on Linux.
 
-## Overview
-The ultra-thin, fanless 12-inch MacBook relies heavily on macOS CoreAudio DSP to shape its four matched full-range micro-drivers (left-to-right: `FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right). Without a DSP on Linux, the speakers suffer from severe sub-145 Hz mechanical cone distortion/buzz, aluminum unibody chassis resonances (~890 Hz and ~1375 Hz), and upper-mid metallic glare.
+## What It Does
+- **Authentic Mac-Like Sound on Linux:** Reconstructs Apple's 4-speaker acoustic tuning so music, movies, and calls sound full, warm, and clear instead of thin or boxy.
+- **Natural Volume Control:** Desktop volume keys and OSD work seamlessly across all 16 volume steps, automatically balancing bass warmth and clarity whether you're listening at a whisper or turned all the way up.
+- **One-Click Sound Profiles:** Switch instantly between **Apple-Like** (default), **Music**, **Movie**, **Broadcast**, and **Workstation** (flat reference), or save your own tweaks into two custom profile slots.
+- **Clean, Intuitive Control Window:** Fine-tune bass punch, vocal clarity, stereo width, late-night dynamic leveling (**Midnight Mode**), or an 8-band graphic equalizer directly from the system tray.
+- **Zero-Hassle Headphone & Bluetooth Switching:** Automatically steps aside when you plug in headphones or connect Bluetooth/AirPlay/USB audio, then re-engages the moment you switch back to internal speakers.
 
-### What's Included in `v0.3.1`
-- **System-Wide PipeWire Filter Chain (`config/macbook12-dsp.conf` & `config/99-macbook12-clock.conf`):**
-  - **145 Hz Damped Excursion Protection (`Q=0.65`):** Eliminates sub-145 Hz cone over-excursion and group-delay ringing.
-  - **Generalized Unibody Acoustic EQ:** Flattens aluminum chassis ringing (~890 Hz and ~1375 Hz), tames metallic glare (~5.5 kHz), and restores clean upper-bass punch (+3.5 dB @ 165 Hz).
-  - **Mono Psychoacoustic Sub-Harmonic Sidechain (`28–115 Hz -> 190–330 Hz`):** Extracts deep bass, levels with `sc4m`, generates 2nd–5th harmonics (`harmonicGen`), and sums equally across all four identical drivers behind a `-9.5 dBFS` sidechain limiter.
-  - **4-Channel TDM Fan-Out & Smoothed Output Limiters:** Routes stereo audio across all four identical drivers (`FL`, `FR`, `RL`, `RR`) at the amp's native 44.1 kHz sample rate with `-1.5 dBFS` (`0.24s` release) lookahead safety limiters.
-- **Userspace System Tray Controller (`src/macbook12_dsp_tray.py`):**
-  - Native taskbar icon (PyQt6) with persistent Wayland-compatible Control Window (click-to-tick sliders), **DSP Bypass**, **Volume-Adaptive EQ**, **Bass Warmth**, **Sub-Harmonic Bass**, and **Voice Clarity** controls.
-  - **Automatic Headphone & External Output Bypass:** Watches PulseAudio/PipeWire events (`pactl subscribe` with auto-reconnect) at ~0% idle CPU to bypass DSP when headphones are plugged in or external Bluetooth/AirPlay/USB DAC sinks are selected.
-  - Persists settings automatically in `~/.config/macbook12-dsp/config.json`.
+---
+
+## Under the Hood: Active 2-Way DSP Architecture
+
+The fanless 12-inch Retina MacBook packs four matched full-range micro-drivers across the keyboard deck (**`FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right**) driven by a Cirrus Logic `CS4208` codec. On macOS, `coreaudiod` turns those four micro-drivers into a **virtual active 2-way speaker system** (`RL / RR` as dedicated woofers, `FL / FR` as dedicated tweeters) to eliminate Doppler intermodulation and aluminum chassis ringing.
+
+`macbook12-audiodsp` reconstructs that exact architecture in native PipeWire (`44.1 kHz / 32-bit`):
+
+```text
+Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
+  ├─► 1. Loudness & Excursion Front-End
+  │     ├─► 55 Hz Sidechain Series RMS Normalizer (-12 dBFS threshold, 3:1, 5.56/100 ms)
+  │     └─► [Dynamic] 4-Anchor VarEQ Sliding Excursion HPF (55 Hz @ low vol → 70 Hz @ max vol, 12 dB/oct)
+  ├─► 2. Zero-Latency Psychoacoustic VirtBass
+  │     └─► 42–95 Hz extraction → 2nd/3rd/4th harmonics (110–220 Hz) → zero-lookahead sidechain limiter
+  ├─► 3. Tonal Contour & User Shaping
+  │     ├─► Apple Tone2 (6-band acoustic contour) + [Dynamic] 4-Anchor VarEQ Low/Mid/Air Shelves
+  │     └─► Vocal Dialogue Boost (2.6 kHz) + 8-Band ISO Octave Graphic EQ (125 Hz – 16 kHz)
+  ├─► 4. 4-Band LR4 Multiband Compressor (180.18 Hz | 1147.32 Hz | 6794.81 Hz)
+  │     └─► Normal mode (transient headroom + -3.0 dB master trim) or Midnight mode (evening leveling)
+  └─► 5. Phase-Coherent 2250 Hz LR2 Active 2-Way Crossover & Per-Driver EQs (Tone3)
+        ├─► Inner Woofer Pair (RL, RR < 2250 Hz): Tone3 cavity EQs + [Dynamic] Buzz LF anti-rattle guard
+        ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ stage width + Tone3 EQs + [Dynamic] ControlFreakHF guard
+        └─► [Dynamic] Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
+
+```
+
+### Live Tray Daemon Control Loop (`src/macbook12_dsp_tray.py`)
+
+Alongside the static PipeWire graph, the userspace PyQt6 tray service runs a zero-polling event loop (`pactl subscribe` + `1s` fallback):
+- **Dynamic Volume & `VarEQ` Tracking:** Reads desktop volume changes in real time and pushes updated `VarEQ` shelf gains, sliding excursion HPF cutoffs (`55–90 Hz`), and post-dynamics master gains directly to PipeWire via `pw-cli set-param` with zero audio dropouts.
+- **Instant Profile & Toggle Switching:** Hot-swaps `Normal` / `Midnight` compressor targets, `VirtBass` harmonic drive, `Outer Stage Width`, and 8-band ISO EQ curves without restarting PipeWire.
+- **Automatic Sink Routing:** Bypasses DSP immediately when wired headphones (`alsa_output...analog-stereo`) or external Bluetooth/AirPlay/USB DAC sinks become active.
+
+For the complete decoded Apple CoreAudio filter tables (`Tone1`–`Tone3`, `VarEQ`, `VirtBass`, `Comp`, `Buzz`, `ControlFreakLF/HF`, `SpeakerProtect`, and the dual-microphone array), see the [Apple CoreAudio DSP Reference](docs/APPLE_COREAUDIOD_REFERENCE.md).
 
 ---
 
 ## Requirements & Dependencies
 
-1. **Hardware & Kernel Driver:**
-   - Apple MacBook10,1 (2017 12-inch Retina) running the out-of-tree CS4208 audio driver: [`leifliddy/macbook12-audio-driver`](https://github.com) (with 4-channel speaker support enabled).
-2. **Audio Stack:**
-   - **PipeWire `1.0.0+`** and **WirePlumber `0.5.0+`**
-   - **SWH LADSPA plugins** (`fast_lookahead_limiter_1913.so`, `sc4m_1916.so`, `harmonic_gen_1220.so`)
-   - **PyQt6** + `pactl` / `pw-cli` utilities
+1. **Hardware & Kernel Driver:** 12-inch Retina MacBook (`MacBook8,1` / `9,1` / `10,1`) with the 4-channel CS4208 audio driver: [leifliddy/macbook12-audio-driver](https://github.com/leifliddy/macbook12-audio-driver).
+2. **Audio & UI Stack:** PipeWire `1.0.0+`, WirePlumber `0.5.0+`, SWH LADSPA plugins (`sc4_1882`, `sc4m_1916`, `harmonic_gen_1220`, `fast_lookahead_limiter_1913`), PyQt6, `pactl`, and `pw-cli`.
 
-### Install Dependencies by Distro
-
-- **Fedora / Ultramarine:**
-  ```bash
-  sudo dnf install python3-pyqt6 ladspa-swh-plugins pipewire-utils pulseaudio-utils
-  ```
-- **Ubuntu (24.04+) / Debian (13+):**
-  ```bash
-  sudo apt install python3-pyqt6 swh-plugins pipewire-bin pulseaudio-utils
-  ```
-  > **GNOME Users (Debian / Fedora):** Install `gnome-shell-extension-appindicator` and enable it so system tray icons appear in the top bar. (Ubuntu GNOME and KDE Plasma support tray icons out of the box.)
-- **Arch Linux / EndeavourOS / Manjaro:**
-  ```bash
-  sudo pacman -S python-pyqt6 swh-plugins pipewire wireplumber libpulse
-  ```
+- **Fedora / Ultramarine:** `sudo dnf install python3-pyqt6 ladspa-swh-plugins pipewire-utils pulseaudio-utils`
+- **Ubuntu (24.04+) / Debian (13+):** `sudo apt install python3-pyqt6 swh-plugins pipewire-bin pulseaudio-utils` *(GNOME users on Debian/Fedora also need `gnome-shell-extension-appindicator`)*
+- **Arch Linux / EndeavourOS / Manjaro:** `sudo pacman -S python-pyqt6 swh-plugins pipewire wireplumber libpulse`
 
 ---
 
 ## Installation & Usage
 
-Clone the repository and run the installer as your **normal user** (`sudo` will be prompted only to install the global PipeWire configs into `/etc/pipewire/pipewire.conf.d/`):
-
 ```bash
 git clone https://github.com/compnut21/macbook12-audiodsp.git
 cd macbook12-audiodsp
 ./manage.sh -i
+
 ```
 
-### Uninstalling
-To remove the system-wide PipeWire configs, tray binary, and systemd user service:
-
-```bash
-./manage.sh -u
-```
+*(Run `./manage.sh -u` to uninstall the global PipeWire configs, tray binary, and systemd user service.)*
 
 ---
 
 ## Roadmap toward `v1.0.0`
-- [x] **`v0.1.0` — Core Foundation:** System-wide 4-channel acoustic baseline, excursion protection, and PyQt6 system tray controller.
-- [x] **`v0.2.0` — Live Control Window:** Persistent Wayland-compatible Control Window with click-to-tick dB sliders and dynamic tray labels.
-- [x] **`v0.3.0` — Psychoacoustic Sub-Harmonic Bass & Smoothed Limiters:** Mono `28–115 Hz` Chebyshev sub-harmonic generator, expanded slider ceilings, `0.24s` smoothed output limiters, and PipeWire reconnect stability *(Known issues: Sub-Harmonic Bass requires bandpass/excursion retuning; Stereo Stage Widening decoupled pending `v0.3.1` redesign)*.
-- [x] **`v0.3.1` — Sub-Harmonic Retune & CoreAudio `D20` Reference:** Retuned sub-harmonic bandpass (`190–330 Hz`, `-9.5 dBFS` limit) to eliminate `50–65 Hz` kick excursion; disabled Stereo Stage Widening UI pending the `v0.4.0` 4-channel rewrite; documented Apple's `D20` (`MacBook8,1/9,1/10,1`) CoreAudio DSP tables (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
-- [ ] **`v0.4.0` — Clean-Slate 4-Channel `D20` Rewrite, In-DSP Volume & Multiband Dynamics:** Post-dynamics **In-DSP Master Volume** (`monitor.channel-volumes = false`) so dynamic detectors always see full-scale `0 dBFS` audio, Apple `D20`-inspired `VarEQ` continuous equal-loudness curve with a **Volume-Sliding Excursion HPF** (`~115 Hz -> 160 Hz`) and **high-volume EQ flattening (`>85%`)**, **4-Band Dynamic Compression** (`180 Hz`, `1.15 kHz`, `6.8 kHz` LR4 crossovers), and true 4-channel (`FL | RL — RR | FR`) spatial widening.
-- [ ] **`v0.5.0` — Feature Complete:** 3-state **Midnight Mode (`Off` / `On` / `Max`)** dynamic volume leveler, **Center-Channel Dialogue Extraction** (`1.2–3.8 kHz` Mid boost), and one-click **Content Presets** (`Reference`, `Music`, `Movie`, `Voice`).
-- [ ] **`v0.6.0` — REW Protection & THD Hardening:** Tighten excursion protections and per-driver THD ceilings across all four matched drivers using raw REW sweeps and distortion measurements.
-- [ ] **`v0.7.0–v1.0.0` — Final Voicing & Showcase:** Preset fine-tuning against REW target curves, Control Window/tray screenshots, `README.md` overhaul, and `v1.0.0` public release.
+- [x] **`v0.1.0` – `v0.3.1` — Foundation, Live UI & CoreAudio Decoding:** System-wide 4-channel PipeWire baseline, Wayland PyQt6 tray controller, automatic headphone bypass, and complete macOS CoreAudio (`D20`) table extraction (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
+- [x] **`v0.4.0` – `v0.4.1-dev` — Verified Active 2-Way DSP, Post-Dynamics Volume & 4-Tab UI:** Post-dynamics In-DSP Master Volume (`monitor.channel-volumes = false`), 4-anchor `VarEQ` frequency/gain interpolation (`55–90 Hz` HPF + low/high shelves), `Tone2` + per-driver `Tone3` EQs, `2250 Hz` LR4 active 2-way crossover, 4-band LR4 compressor (`Normal` / `Midnight`), 7 profiles, and live telemetry.
+- [x] **`v0.5.0` — Complete Apple `D20` Baseline, Dynamic Guards & Clean Architecture:** 1:1 `AID22` `Norm` (55 Hz sidechain), 4-anchor `VarEQ`, `Tone2`/`Tone3`, 4-band `Comp`, `2250 Hz` LR2 active 2-way crossover, `Buzz` (22.4 ms LF) & `ControlFreakHF` (29 ms HF) guards, KDE 16-tick (`6.25%`) volume step, and finalized CoreAudio reference docs.
+- [ ] **Future Plans (Pre-`v1.0.0`):** Dual-microphone array PipeWire capture DSP (`80 Hz` HPF + `ToneMeister` EQ + spectral noise suppression), REW sweep verification, custom icon assets, and Control Window screenshots / tab-preview GIF.
+- [ ] **`v1.0.0` — Public-Ready Goalpost:** Feature-complete speaker + microphone DSP suite, polished documentation, and first stable `v1.0.0` public release.
 
 ---
 
-## AI Co-Pilot Disclaimer ✨
-This PipeWire filter graph, installer script, and PyQt6 tray controller were co-designed, tuned from REW acoustic sweeps, and debugged in real time with **Google Gemini**. Because even tiny laptop speakers deserve a little machine-learning magic.
+## Built with an AI Co-Pilot 🤖✨
+
+This PipeWire DSP engine, CoreAudio binary reverse-engineering, installer script, and PyQt6 tray app were architected, tuned, and debugged in a marathon late-night session with **Google Gemini**. Because even an ultra-thin fanless laptop deserves big-speaker soul.
