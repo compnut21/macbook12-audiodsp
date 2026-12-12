@@ -2,7 +2,7 @@
 """
 MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller
 Active 2-way PipeWire DSP (RL/RR inner LF woofers, FL/FR outer HF tweeters at 2250 Hz LR2),
-post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 4-Tab PyQt6 Control UI.
+post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 3-Tab PyQt6 Control UI.
 """
 
 import json
@@ -736,11 +736,6 @@ class ControlWindow(QDialog):
 
     def _flat_t2(self):
         self.ctrl.config["tone2_bands"] = [list(b) for b in ISO_8BAND_FLAT]
-        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
-
-    def _shelf_t2(self, deltas):
-        for i, d in enumerate(deltas):
-            self.ctrl.config["tone2_bands"][i][2] = max(-6.0, min(6.0, round((self.ctrl.config["tone2_bands"][i][2] + d) * 4) / 4))
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _on_profile(self, name):
