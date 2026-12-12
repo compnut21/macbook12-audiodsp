@@ -643,6 +643,9 @@ class MicMeter(QWidget):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width() - 116, self.height() - 2
         p.fillRect(0, 1, w, h, QColor("#171a21"))
+        tx1, tx2 = int(w * (42.0 / 60.0)), int(w * (46.0 / 60.0))
+        p.fillRect(tx1, 1, max(2, tx2 - tx1), h, QColor("#0b0d11"))
+        p.setPen(QColor("#334155")); p.drawLine(tx1, 1, tx1, h); p.drawLine(tx2, 1, tx2, h)
         pw = int(w * ((self.pk_db + 60.0) / 60.0))
         if pw > 0:
             p.fillRect(0, 1, pw, h, QColor(56, 189, 248, 85))
