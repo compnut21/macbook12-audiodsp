@@ -5,6 +5,7 @@ Active 2-way PipeWire DSP (RL/RR inner LF woofers, FL/FR outer HF tweeters at 22
 post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 3-Tab PyQt6 Control UI.
 """
 
+from array import array
 import json
 import math
 import re
@@ -608,7 +609,15 @@ class MicMeter(QWidget):
     def __init__(self):
         super().__init__()
         self.rms_db, self.pk_db, self.hold_db, self._hold_ticks = -60.0, -60.0, -60.0, 0
+        self._grad = None
         self.setFixedHeight(16)
+
+    def resizeEvent(self, e):
+        w = max(1, self.width() - 108)
+        g = QLinearGradient(0, 0, w, 0)
+        g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
+        self._grad = g
+        super().resizeEvent(e)
 
     def set_levels(self, rms_db, pk_db):
         self.rms_db = max(-60.0, min(0.0, rms_db))
@@ -626,10 +635,8 @@ class MicMeter(QWidget):
         w, h = self.width() - 108, self.height() - 2
         p.fillRect(0, 1, w, h, QColor("#171a21"))
         rw = int(w * ((self.rms_db + 60.0) / 60.0))
-        if rw > 0:
-            g = QLinearGradient(0, 0, w, 0)
-            g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
-            p.fillRect(0, 1, rw, h, g)
+        if rw > 0 and self._grad:
+            p.fillRect(0, 1, rw, h, self._grad)
         if self.hold_db > -59.5:
             hx = min(w - 2, max(0, int(w * ((self.hold_db + 60.0) / 60.0))))
             p.fillRect(hx, 1, 2, h, QColor("#f8fafc"))
@@ -901,12 +908,14 @@ class ControlWindow(QDialog):
             self._meter_proc = p
             try:
                 while not self._meter_stop.is_set():
-                    buf = p.stdout.read(640)
+                    buf = p.stdout.read(1280)
                     if not buf:
                         break
-                    samples = [int.from_bytes(buf[i:i+2], "little", signed=True) / 32768.0 for i in range(0, len(buf) - 1, 2)]
-                    pk = max(abs(x) for x in samples)
-                    rms = math.sqrt(sum(x * x for x in samples) / max(1, len(samples)))
+                    arr = array("h"); arr.frombytes(buf[:len(buf) & ~1])
+                    if not arr:
+                        continue
+                    pk = max(abs(min(arr)), max(arr)) / 32768.0
+                    rms = math.sqrt(sum(x * x for x in arr) / len(arr)) / 32768.0
                     self.mic_level.emit(20.0 * math.log10(max(1e-3, rms)), 20.0 * math.log10(max(1e-3, pk)))
             finally:
                 p.terminate(); self._meter_proc = None
@@ -1025,7 +1034,8 @@ class ControlWindow(QDialog):
         self.lbl_mgain.setText(f"Output Gain (+{c.get('mic_gain_db', 0.0):.1f} dB)")
         for sl, val in [(self.sl_mpre, int(round(c.get("mic_pre_db", 0.0) * 10))), (self.sl_mlvl_thr, int(round(c.get("mic_lvl_thr", -20.0)))), (self.sl_mpk_thr, int(round(c.get("mic_pk_thr", -12.0)))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
-        self.mic_canvas.update()
+        if self.isVisible() and self.tabs.currentIndex() == 2:
+            self.mic_canvas.update()
         self.cb_profile.blockSignals(True); self.cb_profile.setCurrentText(c["active_profile"]); self.cb_profile.blockSignals(False)
         self.btn_save.setEnabled(c["active_profile"] in ("User 1", "User 2"))
 
@@ -1067,7 +1077,8 @@ class ControlWindow(QDialog):
         spos = int(round((math.log10(max(60.0, f0) / 60.0) / _LOG_SPAN) * 1000)) if ap == "freq" else (
             int(round(((gain + 12.0) / 24.0) * 1000)) if ap == "gain" else int(round(((q_val - 0.10) / 9.90) * 1000)))
         self.sl_eq_fine.blockSignals(True); self.sl_eq_fine.setValue(max(0, min(1000, spos))); self.sl_eq_fine.blockSignals(False)
-        self.eq_canvas.update()
+        if self.isVisible() and self.tabs.currentIndex() == 1:
+            self.eq_canvas.update()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -1153,7 +1164,7 @@ class MacBookDspTray(QSystemTrayIcon):
             self.setToolTip(label)
             self.setIcon(self.icon_on if active else self.icon_off)
             self.win.footer_lbl.setText(text)
-        if self.win.isVisible():
+        if self.win.isVisible() and self.win.tabs.currentIndex() == 1:
             self.win.eq_canvas.update()
 
 def main():
