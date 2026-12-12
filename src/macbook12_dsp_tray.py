@@ -614,17 +614,17 @@ class MicMeter(QWidget):
         self.setFixedHeight(16)
 
     def resizeEvent(self, e):
-        w = max(1, self.width() - 108)
+        w = max(1, self.width() - 116)
         g = QLinearGradient(0, 0, w, 0)
         g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
         self._grad = g
         super().resizeEvent(e)
 
     def set_levels(self, inst_rms_db, inst_pk_db):
-        # 300 ms broadcast RMS power integration (alpha = 1 - exp(-16.67ms / 300ms) = 0.054)
+        # ITU-R BS.1770 400 ms Momentary LUFS integration (alpha = 1 - exp(-16.67ms / 400ms) = 0.0408, -0.691 dB offset)
         inst_sq = 10.0 ** (max(-60.0, min(0.0, inst_rms_db)) / 10.0)
-        self._rms_sq += 0.054 * (inst_sq - self._rms_sq)
-        self.rms_db = max(-60.0, min(0.0, 10.0 * math.log10(max(1e-6, self._rms_sq))))
+        self._rms_sq += 0.0408 * (inst_sq - self._rms_sq)
+        self.rms_db = max(-60.0, min(0.0, 10.0 * math.log10(max(1e-6, self._rms_sq)) - 0.691))
 
         # Instant attack + -28 dB/s (-0.46 dB/frame) decay on translucent Peak bar
         clamped_pk = max(-60.0, min(0.0, inst_pk_db))
@@ -641,7 +641,7 @@ class MicMeter(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width() - 108, self.height() - 2
+        w, h = self.width() - 116, self.height() - 2
         p.fillRect(0, 1, w, h, QColor("#171a21"))
         pw = int(w * ((self.pk_db + 60.0) / 60.0))
         if pw > 0:
@@ -653,7 +653,7 @@ class MicMeter(QWidget):
             hx = min(w - 2, max(0, int(w * ((self.hold_db + 60.0) / 60.0))))
             p.fillRect(hx, 1, 2, h, QColor("#f8fafc"))
         p.setPen(QColor("#94a3b8")); p.setFont(QFont("Sans", 7))
-        p.drawText(w + 4, 0, 104, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"RMS {self.rms_db:.0f} | Pk {self.hold_db:.0f} dB")
+        p.drawText(w + 4, 0, 112, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.rms_db:.0f} LUFS | {self.hold_db:.0f} dB")
 
 class MicCanvas(QWidget):
     BANDS = (("mic_eq_lo_f", "mic_eq_lo", "mic_eq_lo_q", "#14b8a6", 160.0, 0.707),
