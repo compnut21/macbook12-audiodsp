@@ -705,7 +705,7 @@ class MicCanvas(QWidget):
         super().__init__(); self.ctrl, self.on_change, self.sel, self.drag = ctrl, on_change, 1, None
         self.setFixedHeight(112)
         self.setToolTip("Drag node: Frequency & Gain • Scroll wheel: Q bandwidth")
-    def _r(self): return 34, 8, self.width() - 42, self.height() - 26
+    def _r(self): return 25, 8, self.width() - 32, self.height() - 26
     def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(60.0, min(20000.0, f)) / 60.0) / _LOG_SPAN)
     def _xf(self, x): l, _, w, _ = self._r(); return 60.0 * ((20000.0 / 60.0) ** max(0.0, min(1.0, (x - l) / max(1, w))))
     def _dy(self, d): _, t, _, h = self._r(); return t + h * (0.5 - max(-18.0, min(18.0, d)) / 36.0)
@@ -737,7 +737,7 @@ class MicCanvas(QWidget):
             p.setPen(QColor("#8b95a5")); p.drawText(x - 14, t + h + 4, 28, 13, Qt.AlignmentFlag.AlignCenter, f"{f//1000}k" if f >= 1000 else str(f))
         for db in (-12, 0, 12):
             y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.2 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
-            p.setPen(QColor("#8b95a5")); p.drawText(2, y - 6, 28, 12, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+            p.setPen(QColor("#8b95a5")); p.drawText(0, y - 6, 22, 12, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
         c = self.ctrl.config; hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
         tm_lo, tm_hi = bool(c.get("mic_tm_lo_en", True)), bool(c.get("mic_tm_hi_en", True))
         flo, elo, qlo = float(c.get("mic_eq_lo_f", 160.0)), float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_lo_q", 1.200))
@@ -858,7 +858,7 @@ class ControlWindow(QDialog):
         v4.addLayout(utils)
         self.tabs.addTab(t4, "Equalizer")
 
-        t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 10, 12, 10); cm.setSpacing(18)
+        t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(10, 10, 10, 10); cm.setSpacing(12)
         lm = QVBoxLayout(); lm.setSpacing(9)
         self.cb_mic_en = QCheckBox("Enable Microphone DSP")
         self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
@@ -901,7 +901,7 @@ class ControlWindow(QDialog):
         rm.addLayout(r_stages)
 
         self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=60)
-        rm.addStretch(); cm.addLayout(lm, 2); cm.addWidget(_vline()); cm.addLayout(rm, 5)
+        rm.addStretch(); cm.addLayout(lm, 1); cm.addWidget(_vline()); cm.addLayout(rm, 3)
         self.tabs.addTab(t_mic, "Microphone")
 
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
