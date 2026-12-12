@@ -38,12 +38,12 @@ PRESETS = {
     "Apple-Like": {
         "vareq_enabled": True, "width_enabled": False, "width_db": 3.0,
         "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
-        "virtbass_pct": 55.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
+        "virtbass_pct": 75.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
     },
     "Music": {
         "vareq_enabled": True, "width_enabled": True, "width_db": 4.5,
         "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": False,
-        "virtbass_pct": 70.0, "dialogue_db": 0.0, "air_db": 1.0,
+        "virtbass_pct": 85.0, "dialogue_db": 0.0, "air_db": 1.0,
         "iso_gains": [1.0, 0.5, 0.0, 0.0, 0.0, 0.5, 1.0, 0.5],
     },
     "Movie": {
