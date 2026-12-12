@@ -222,7 +222,8 @@ class DspController(QObject):
                 run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
 
     def apply_params(self, vol_pct):
-        self.node_id = self.find_filter_node_id()
+        if not self.node_id:
+            self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
         hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
@@ -416,7 +417,13 @@ def _hdr(text):
     l.setStyleSheet("color: palette(mid); font-size: 10px; font-weight: 700; letter-spacing: 0.9px;")
     return l
 
-def _bq_db(kind, f, f0, q, g, fs=44100.0):
+_PLOT_GRID = tuple(
+    (f, math.cos(2.0 * math.pi * f / 44100.0), math.sin(2.0 * math.pi * f / 44100.0),
+     math.cos(4.0 * math.pi * f / 44100.0), math.sin(4.0 * math.pi * f / 44100.0))
+    for f in (20.0 * (1000.0 ** (i / 140.0)) for i in range(141))
+)
+
+def _bq_db_trig(kind, c1, s1, c2, s2, f0, q, g, fs=44100.0):
     w0 = 2.0 * math.pi * f0 / fs; cw, sw = math.cos(w0), math.sin(w0); al = sw / (2.0 * max(0.05, q)); A = 10.0 ** (g / 40.0)
     if kind == "pk": b0, b1, b2, a0, a1, a2 = 1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A
     elif kind == "hp": b0, b1, b2, a0, a1, a2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + al, -2 * cw, 1 - al
@@ -424,13 +431,13 @@ def _bq_db(kind, f, f0, q, g, fs=44100.0):
         sq = 2.0 * math.sqrt(A) * al; s = -1.0 if kind == "ls" else 1.0
         b0 = A * ((A + 1) + s * (A - 1) * cw + sq); b1 = -2.0 * s * A * ((A - 1) + s * (A + 1) * cw); b2 = A * ((A + 1) + s * (A - 1) * cw - sq)
         a0 = (A + 1) - s * (A - 1) * cw + sq; a1 = 2.0 * s * ((A - 1) - s * (A + 1) * cw); a2 = (A + 1) - s * (A - 1) * cw - sq
-    w = 2.0 * math.pi * f / fs; c1, s1, c2, s2 = math.cos(w), math.sin(w), math.cos(2.0 * w), math.sin(2.0 * w)
-    nr, ni, dr, di = b0 + b1 * c1 + b2 * c2, -(b1 * s1 + b2 * s2), a0 + a1 * c1 + a2 * c2, -(a1 * s1 + a2 * s2)
+    nr, ni = b0 + b1 * c1 + b2 * c2, -(b1 * s1 + b2 * s2)
+    dr, di = a0 + a1 * c1 + a2 * c2, -(a1 * s1 + a2 * s2)
     return 10.0 * math.log10(max(1e-24, (nr * nr + ni * ni) / max(1e-24, dr * dr + di * di)))
 
-def _vareq_resp_db(f, vol_pct, vareq_on):
+def _vareq_resp_trig(c1, s1, c2, s2, vol_pct, vareq_on):
     hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, vareq_on)
-    return _bq_db("hp", f, hpf, 0.707, 0.0) + _bq_db("ls", f, lo_f, 1.25, lo_db) + _bq_db("pk", f, mid_f, 1.60, mid_db) + _bq_db("hs", f, 8000.0, 0.707, hi_db)
+    return _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0) + _bq_db_trig("ls", c1, s1, c2, s2, lo_f, 1.25, lo_db) + _bq_db_trig("pk", c1, s1, c2, s2, mid_f, 1.60, mid_db) + _bq_db_trig("hs", c1, s1, c2, s2, 8000.0, 0.707, hi_db)
 
 class EqCanvas(QWidget):
     def __init__(self, ctrl, on_change):
@@ -474,24 +481,24 @@ class EqCanvas(QWidget):
         for db in GRID_DB:
             y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
             p.setPen(QColor("#8b95a5")); p.drawText(4, y - 7, 32, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
-        bands = self.ctrl.config["tone2_bands"]; freqs = tuple(20.0 * (1000.0 ** (i / 180.0)) for i in range(181))
+        bands = self.ctrl.config["tone2_bands"]
         for di, slot in enumerate(TONE2_DISPLAY_ORDER):
             f0, q, g = bands[slot]
             if abs(g) < 0.05 and di != self.sel_disp: continue
             path = QPainterPath()
-            for j, f in enumerate(freqs):
-                pt = QPointF(self._fx(f), self._dy(_bq_db("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), f, f0, q, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
+            for j, (f, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+                pt = QPointF(self._fx(f), self._dy(_bq_db_trig("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), c1, s1, c2, s2, f0, q, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
             c = QColor(EQ_COLORS[di]); c.setAlpha(165 if di == self.sel_disp else 65); p.setPen(QPen(c, 1.5)); p.drawPath(path)
         vp, tp, fp = QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(self._fx(20.0), self._dy(0.0))
-        for j, f in enumerate(freqs):
-            t2 = sum(_bq_db("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), f, f0, q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_db(f, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = self._fx(f)
+        for j, (f, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+            t2 = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = self._fx(f)
             yv, yt = self._dy(vd), self._dy(t2 + vd)
             vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt))
         fp.lineTo(self._fx(20000.0), self._dy(0.0)); gr = QLinearGradient(0, t, 0, t + h); gr.setColorAt(0.0, QColor(56, 189, 248, 58)); gr.setColorAt(1.0, QColor(244, 63, 94, 42))
         p.fillPath(fp, gr)
         dp = QPainterPath()
-        for j, f in enumerate(freqs):
-            yd = self._dy(2.0 * _bq_db("hp", f, 95.0, 0.707, 0.0))
+        for j, (f, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+            yd = self._dy(2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 95.0, 0.707, 0.0))
             dp.moveTo(QPointF(self._fx(f), yd)) if j == 0 else dp.lineTo(QPointF(self._fx(f), yd))
         p.setPen(QPen(QColor("#64748b"), 1.2, Qt.PenStyle.DotLine)); p.drawPath(dp)
         p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
@@ -634,6 +641,8 @@ class ControlWindow(QDialog):
         b_cls = QPushButton("Close"); b_cls.clicked.connect(self.hide)
         ft.addWidget(b_rst); ft.addWidget(b_cls); root.addLayout(ft)
 
+        self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(35)
+        self._sync_timer.timeout.connect(self._flush_sync)
         self.tel_timer = QTimer(self); self.tel_timer.setInterval(1000)
         self.tel_timer.timeout.connect(self._refresh_telemetry)
         self.tabs.currentChanged.connect(self._on_tab_change)
@@ -683,15 +692,19 @@ class ControlWindow(QDialog):
         else:
             self._set_t2(slot, 1, round(0.10 + 9.90 * t, 2))
 
+    def _flush_sync(self):
+        self.ctrl.save_config()
+        self.ctrl.apply_params(self.ctrl.last_vol)
+
     def _on_canvas_change(self, commit=True):
+        self.sync_widgets()
         if commit:
-            self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
-        else:
-            self.sync_widgets()
+            self._sync_timer.start()
 
     def _set_t2(self, slot, field_idx, val):
         self.ctrl.config["tone2_bands"][slot][field_idx] = round(float(val), 3)
-        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+        self.sync_widgets()
+        self._sync_timer.start()
 
     def _apple_t2(self):
         self.ctrl.config["tone2_bands"] = [list(b) for b in TONE2_APPLE]
