@@ -836,6 +836,9 @@ class ControlWindow(QDialog):
         b_cls = QPushButton("Close"); b_cls.clicked.connect(self.hide)
         ft.addWidget(b_rst); ft.addWidget(b_cls); root.addLayout(ft)
 
+        self._prof_timer = QTimer(self); self._prof_timer.setSingleShot(True); self._prof_timer.setInterval(150)
+        self._prof_timer.timeout.connect(self._apply_pending_profile)
+        self._pending_profile = None
         self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(35)
         self._sync_timer.timeout.connect(self._flush_sync)
         self._meter_proc = None; self._meter_stop = threading.Event()
@@ -964,7 +967,13 @@ class ControlWindow(QDialog):
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _on_profile(self, name):
-        QTimer.singleShot(0, lambda n=name: (self.ctrl.apply_profile(n), self.on_sync()))
+        self._pending_profile = name
+        self._prof_timer.start()
+
+    def _apply_pending_profile(self):
+        if self._pending_profile:
+            self.ctrl.apply_profile(self._pending_profile)
+            self.on_sync()
 
     def _on_save(self):
         self.ctrl.save_user_profile(); self.on_sync()
@@ -1090,10 +1099,14 @@ class MacBookDspTray(QSystemTrayIcon):
 
     def sync_ui(self):
         c = self.ctrl.config
-        self.act_master.setChecked(c["dsp_enabled"])
-        self.act_mic.setChecked(c.get("mic_enabled", True))
+        if self.act_master.isChecked() != c["dsp_enabled"]:
+            self.act_master.setChecked(c["dsp_enabled"])
+        if self.act_mic.isChecked() != c.get("mic_enabled", True):
+            self.act_mic.setChecked(c.get("mic_enabled", True))
         for name, act in self.prof_acts.items():
-            act.setChecked(c["active_profile"] == name)
+            chk = (c["active_profile"] == name)
+            if act.isChecked() != chk:
+                act.setChecked(chk)
         self.win.sync_widgets()
 
     def on_state(self, text, active):
