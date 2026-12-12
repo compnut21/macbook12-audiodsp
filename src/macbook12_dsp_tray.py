@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.3.0
+MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & System Tray Controller — v0.3.1
 Companion Controller for /etc/pipewire/pipewire.conf.d/macbook12-dsp.conf
 
 ARCHITECTURE & VERSION HISTORY:
