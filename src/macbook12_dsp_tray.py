@@ -835,7 +835,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.menu.addAction("Exit", lambda: (self.ctrl.stop(), self.app.quit()))
 
         self.setContextMenu(self.menu)
-        self.activated.connect(lambda r: self.open_win() if r in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
+        self.activated.connect(lambda r: self.open_win() if r == QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
         self.sync_ui(); self.show()
