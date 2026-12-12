@@ -859,7 +859,8 @@ class ControlWindow(QDialog):
         self.tabs.addTab(t4, "Equalizer")
 
         t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(10, 10, 10, 10); cm.setSpacing(12)
-        lm = QVBoxLayout(); lm.setSpacing(9)
+        lw = QWidget(t_mic); lw.setFixedWidth(225)
+        lm = QVBoxLayout(lw); lm.setContentsMargins(0, 0, 0, 0); lm.setSpacing(9)
         self.cb_mic_en = QCheckBox("Enable Microphone DSP")
         self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
         row_bm = QHBoxLayout(); row_bm.setSpacing(6); row_bm.addWidget(QLabel("Pattern:"))
@@ -901,7 +902,7 @@ class ControlWindow(QDialog):
         rm.addLayout(r_stages)
 
         self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=60)
-        rm.addStretch(); cm.addLayout(lm, 1); cm.addWidget(_vline()); cm.addLayout(rm, 3)
+        rm.addStretch(); cm.addWidget(lw, 0); cm.addWidget(_vline()); cm.addLayout(rm, 1)
         self.tabs.addTab(t_mic, "Microphone")
 
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
