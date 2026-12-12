@@ -7,7 +7,7 @@ All notable changes to macbook12-audiodsp are documented in this file.
 - **Sub-Harmonic Bass Excursion:** Raised sidechain upper bandpass to `190–330 Hz` (`-9.5 dBFS` limit, exponential `0.48` max blend) to eliminate mechanical excursion on heavy `50–65 Hz` sub-kicks.
 
 ### Changed
-- **Stereo Stage Widening UI:** Disabled/greyed out in the Control Window and tray menu (`Coming in v0.4.0`) pending the full 4-channel `D20`-inspired DSP rewrite.
+- **Stereo Stage Widening UI:** Disabled/greyed out in the Control Window and tray menu (`Coming in v0.4.0`) pending the clean-slate 4-channel `D20`-inspired DSP rewrite.
 
 ### Added
 - **Apple CoreAudio `D20` Reference (`docs/APPLE_COREAUDIOD_REFERENCE.md`):** Decoded 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1`) 4-channel speaker and dual-microphone AudioUnit parameter tables (`Tone2`, `Tone3`, `VarEQ`, `VirtBass`, `Comp`, `SpeakerProtect`).
