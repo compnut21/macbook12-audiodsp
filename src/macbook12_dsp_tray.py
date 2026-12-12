@@ -331,8 +331,10 @@ class ControlWindow(QDialog):
             ctrl_layout, "Voice Clarity (2.8 kHz)", "voice_clarity", "voice_db", 0.0, 6.0, 0.5
         )
         self.cb_width, self.sl_width = self._add_slider_row(
-            ctrl_layout, "Stereo Stage Widening (>350 Hz Outer)", "width_enabled", "width_db", 0.0, 7.5, 0.5
+            ctrl_layout, "Stereo Stage Widening (Coming in v0.4.0)", "width_enabled", "width_db", 0.0, 7.5, 0.5
         )
+        self.cb_width.setEnabled(False)
+        self.sl_width.setEnabled(False)
         root.addWidget(ctrl_box)
 
         self.info_lbl = QLabel("CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float")
@@ -409,7 +411,7 @@ class ControlWindow(QDialog):
         self.cb_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB @ 150 Hz)")
         self.cb_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}% • 28-115 Hz)")
         self.cb_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB @ 2.8 kHz)")
-        self.cb_width.setText(f"Stereo Stage Widening (+{cfg['width_db']:.1f} dB > 350 Hz)")
+        self.cb_width.setText("Stereo Stage Widening (Coming in v0.4.0)")
 
         for sl, key, step in [
             (self.sl_bass, "bass_db", 0.5),
@@ -459,7 +461,8 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_bass = self._make_toggle("Bass Warmth", "bass_boost")
         self.act_sub = self._make_toggle("Sub-Harmonic Bass", "sub_harm_enabled")
         self.act_voice = self._make_toggle("Voice Clarity", "voice_clarity")
-        self.act_width = self._make_toggle("Stereo Stage Widening", "width_enabled")
+        self.act_width = self._make_toggle("Stereo Stage Widening (v0.4.0)", "width_enabled")
+        self.act_width.setEnabled(False)
 
         self.menu.addSeparator()
         quit_action = QAction("Quit Tray Controller")
@@ -493,7 +496,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_bass.setText(f"Bass Warmth (+{cfg['bass_db']:.1f} dB)")
         self.act_sub.setText(f"Sub-Harmonic Bass ({cfg['sub_harm_pct']:.0f}%)")
         self.act_voice.setText(f"Voice Clarity (+{cfg['voice_db']:.1f} dB)")
-        self.act_width.setText(f"Stereo Stage Widening (+{cfg['width_db']:.1f} dB)")
+        self.act_width.setText("Stereo Stage Widening (Coming in v0.4.0)")
         self.window.sync_widgets()
 
     def _load_icon(self, filename, fallback_theme):
