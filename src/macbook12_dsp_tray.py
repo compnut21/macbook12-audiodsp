@@ -510,9 +510,9 @@ class EqCanvas(QWidget):
         p.setPen(QPen(QColor("#64748b"), 1.2, Qt.PenStyle.DotLine)); p.drawPath(dp)
         p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
         p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
-        p.setPen(QColor("#38bdf8")); p.drawText(l + w - 295, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "— Total Response")
-        p.setPen(QColor("#facc15")); p.drawText(l + w - 195, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "-- VarEQ Dynamic")
-        p.setPen(QColor("#94a3b8")); p.drawText(l + w - 95, t + 4, 90, 14, Qt.AlignmentFlag.AlignRight, ".. Driver Bandpass")
+        p.setPen(QColor("#38bdf8")); p.drawText(l + w - 310, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "— Total Response")
+        p.setPen(QColor("#facc15")); p.drawText(l + w - 210, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "-- VarEQ Dynamic")
+        p.setPen(QColor("#94a3b8")); p.drawText(l + w - 110, t + 4, 106, 14, Qt.AlignmentFlag.AlignRight, "... Driver Bandpass")
         for di, slot in enumerate(TONE2_DISPLAY_ORDER):
             f0, _, g = bands[slot]; x, y, r = self._fx(f0), self._dy(g), (9 if di == self.sel_disp else 7)
             p.setBrush(QColor(EQ_COLORS[di])); p.setPen(QPen(QColor("#ffffff" if di == self.sel_disp else "#111318"), 2)); p.drawEllipse(QPointF(x, y), r, r)
@@ -848,7 +848,7 @@ class MacBookDspTray(QSystemTrayIcon):
 
         self.setContextMenu(self.menu)
         self.activated.connect(self.on_click)
-        self.ctrl.state_changed.connect(self.on_state)
+        self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
         self.sync_ui(); self.show()
         QTimer.singleShot(1000, lambda: self.ctrl.sync(force_routing=True))
