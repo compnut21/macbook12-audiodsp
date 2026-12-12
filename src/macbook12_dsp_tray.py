@@ -237,13 +237,26 @@ class DspController(QObject):
 
     def get_hw_source_port(self):
         out = run_cmd(["pactl", "list", "sources"])
-        in_hw = False
+        in_hw, active_port, hs_avail = False, "analog-input-internal-mic", False
         for line in out.splitlines():
             if line.startswith("\tName: "):
                 in_hw = (line.split(":", 1)[1].strip() == HW_SOURCE_NAME)
-            elif in_hw and "Active Port:" in line:
-                return line.split(":", 1)[1].strip()
-        return "analog-input-internal-mic"
+            elif in_hw:
+                s = line.strip()
+                if s.startswith("analog-input-mic:") and "not available" not in s:
+                    hs_avail = True
+                elif s.startswith("Active Port:"):
+                    active_port = s.split(":", 1)[1].strip()
+        if active_port == "analog-input-mic" and not hs_avail:
+            run_cmd(["pactl", "set-source-port", HW_SOURCE_NAME, "analog-input-internal-mic"])
+            return "analog-input-internal-mic"
+        return active_port if (active_port == "analog-input-mic" and hs_avail) else "analog-input-internal-mic"
+
+    def move_all_source_outputs_to(self, src_name):
+        for line in run_cmd(["pactl", "list", "short", "source-outputs"]).splitlines():
+            parts = line.split()
+            if parts and "macbook12" not in line:
+                run_cmd(["pactl", "move-source-output", parts[0], src_name])
 
     def get_hw_sink_and_port(self):
         out = run_cmd(["pactl", "list", "sinks"])
@@ -372,11 +385,16 @@ class DspController(QObject):
         self.headset_mic = (self.get_hw_source_port() == "analog-input-mic")
         def_src = run_cmd(["pactl", "get-default-source"])
         if not self.config.get("mic_enabled", True):
-            if def_src == DSP_SOURCE_NAME:
+            if def_src != HW_SOURCE_NAME:
                 run_cmd(["pactl", "set-default-source", HW_SOURCE_NAME])
+                self.move_all_source_outputs_to(HW_SOURCE_NAME)
             return
-        if force_routing and def_src in ("", HW_SOURCE_NAME, DSP_SOURCE_NAME):
-            run_cmd(["pactl", "set-default-source", DSP_SOURCE_NAME])
+        for ch in ("FL", "FR"):
+            run_cmd(["pw-link", f"{HW_SOURCE_NAME}:capture_{ch}", f"{DSP_MIC_NODE}:input_{ch}"])
+        if force_routing or def_src in ("", HW_SOURCE_NAME, DSP_SOURCE_NAME):
+            if def_src != DSP_SOURCE_NAME:
+                run_cmd(["pactl", "set-default-source", DSP_SOURCE_NAME])
+                self.move_all_source_outputs_to(DSP_SOURCE_NAME)
         self.apply_mic_params()
 
     def get_telemetry(self):
