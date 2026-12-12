@@ -20,6 +20,9 @@ from PyQt6.QtWidgets import (
     QSlider, QStackedWidget, QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
 )
 
+# ==============================================================================
+# 1. Constants, Hardware Identifiers & Sound Profiles
+# ==============================================================================
 APP_VERSION = "0.4.1"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
@@ -75,6 +78,9 @@ DEFAULT_CONFIG = {
     },
 }
 
+# ==============================================================================
+# 2. Subprocess Helpers & 4-Anchor VarEQ Equal-Loudness Math
+# ==============================================================================
 def run_cmd(cmd, check=False):
     try:
         return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
@@ -124,6 +130,9 @@ def compute_vareq(vol_pct, vareq_on):
         hi_db  = -3.0 - 1.0 * t
     return hpf, lo_f, lo_db, mid_f, mid_db, hi_db
 
+# ==============================================================================
+# 3. PipeWire Filter-Chain Controller & Event Listener
+# ==============================================================================
 class DspController(QObject):
     state_changed = pyqtSignal(str, bool)
 
@@ -132,11 +141,12 @@ class DspController(QObject):
         self.config = self.load_config()
         self.node_id = None
         self.mode = "unknown"
-        self.last_vol = 75.0
-        self.last_hpf = 145.0
-        self.last_lo_db = 0.0
-        self.last_hi_db = 0.0
-        self.last_side_g = 0.34
+        self.last_vol = 65.0
+        self.last_hpf = 60.3
+        self.last_lo_db = 2.92
+        self.last_hi_db = -0.08
+        self.last_side_g = 0.0
+        self._last_param_str = ""
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
 
@@ -259,10 +269,15 @@ class DspController(QObject):
         for idx, g in enumerate(self.config["iso_gains"], start=1):
             parts.append(f'"iso{idx}_L:Gain" {g:.2f} "iso{idx}_R:Gain" {g:.2f}')
 
+        param_str = " ".join(parts)
+        if param_str == self._last_param_str:
+            return
         try:
-            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {' '.join(parts)} ] }}"], check=True)
+            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {param_str} ] }}"], check=True)
+            self._last_param_str = param_str
         except subprocess.CalledProcessError:
             self.node_id = None
+            self._last_param_str = ""
 
     def get_telemetry(self):
         clients = []
@@ -354,11 +369,13 @@ class DspController(QObject):
                             self.sync(force_routing=("new" in line or "remove" in line))
                         elif "on card" in line or "on server" in line:
                             self.node_id = None
+                            self._last_param_str = ""
                             self.sync(force_routing=True)
                 finally:
                     proc.terminate()
                 if not self._stop_event.is_set():
                     self.node_id = None
+                    self._last_param_str = ""
                     self._stop_event.wait(1.0)
                     self.sync(force_routing=True)
 
@@ -367,6 +384,9 @@ class DspController(QObject):
     def stop(self):
         self._stop_event.set()
 
+# ==============================================================================
+# 4. PyQt6 Control Window & System Tray UI
+# ==============================================================================
 class ClickSlider(QSlider):
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
