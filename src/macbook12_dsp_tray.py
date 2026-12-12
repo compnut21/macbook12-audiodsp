@@ -937,6 +937,9 @@ class ControlWindow(QDialog):
         layout.addLayout(box)
         return w, sl
 
+    def _tick_meter(self):
+        self.mic_meter.set_levels(self._meter_rms, self._meter_pk)
+
     def _start_meter(self):
         if self._meter_proc is not None:
             return
