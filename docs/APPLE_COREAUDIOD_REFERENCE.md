@@ -45,7 +45,6 @@ Stereo Input (2ch: L, R)
 Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 
 | Volume Anchor | Band 0 HPF | Band 1 Low-Shelf (`Q=2.0`) | Band 2 Bell | Band 5 High-Shelf | Band 6 Low Bell (`Q=1.45`) | Combined Low Lift |
-
 | :--- | ---: | :--- | :--- | :--- | :--- | ---: |
 | **6.2%** (Whisper) | 55.00 Hz | 200.00 Hz (**+13.00 dB**) | OFF | 8000.00 Hz (+8.00 dB) | 100.00 Hz (**+3.00 dB**) | **+16.00 dB** |
 | **31.2%** (Low) | 55.00 Hz | 120.00 Hz (**+4.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+3.00 dB) | 100.00 Hz (**+2.50 dB**) | **+6.50 dB** |
