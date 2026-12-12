@@ -512,7 +512,7 @@ class EqCanvas(QWidget):
         p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
         p.setPen(QColor("#38bdf8")); p.drawText(l + w - 295, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "— Total Response")
         p.setPen(QColor("#facc15")); p.drawText(l + w - 195, t + 4, 95, 14, Qt.AlignmentFlag.AlignRight, "-- VarEQ Dynamic")
-        p.setPen(QColor("#94a3b8")); p.drawText(l + w - 95, t + 4, 90, 14, Qt.AlignmentFlag.AlignRight, ".. Driver Roll-Off")
+        p.setPen(QColor("#94a3b8")); p.drawText(l + w - 95, t + 4, 90, 14, Qt.AlignmentFlag.AlignRight, ".. Driver Bandpass")
         for di, slot in enumerate(TONE2_DISPLAY_ORDER):
             f0, _, g = bands[slot]; x, y, r = self._fx(f0), self._dy(g), (9 if di == self.sel_disp else 7)
             p.setBrush(QColor(EQ_COLORS[di])); p.setPen(QPen(QColor("#ffffff" if di == self.sel_disp else "#111318"), 2)); p.drawEllipse(QPointF(x, y), r, r)
