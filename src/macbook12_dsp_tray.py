@@ -899,7 +899,10 @@ class ControlWindow(QDialog):
         return w, sl
 
     def _tick_meter(self):
-        self.mic_meter.set_levels(self._meter_rms, self._meter_pk)
+        cur = self.mic_meter.rms_db
+        tgt = self._meter_rms
+        sm = cur + (0.75 if tgt > cur else 0.45) * (tgt - cur)
+        self.mic_meter.set_levels(sm, self._meter_pk)
 
     def _start_meter(self):
         if self._meter_proc is not None:
@@ -910,7 +913,7 @@ class ControlWindow(QDialog):
         def _run():
             src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
             p = subprocess.Popen(
-                ["pw-cat", "--record", "--raw", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"],
+                ["pw-cat", "--record", "--raw", "--latency", "16ms", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
             )
             self._meter_proc = p
