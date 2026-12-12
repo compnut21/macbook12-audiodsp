@@ -489,14 +489,14 @@ class DspController(QObject):
                     for line in proc.stdout:
                         if self._stop_event.is_set():
                             break
-                        if "on sink" in line or "on source" in line:
-                            self.sync(force_routing=("new" in line or "remove" in line))
-                        elif "on card" in line or "on server" in line:
-                            self.node_id = None
-                            self.mic_node_id = None
-                            self._last_param_str = ""
-                            self._last_mic_param_str = ""
+                        if "on sink" in line or "on source" in line or "on card" in line or "on server" in line:
+                            if "on card" in line or "on server" in line:
+                                self.node_id = None
+                                self.mic_node_id = None
+                                self._last_param_str = ""
+                                self._last_mic_param_str = ""
                             self.sync(force_routing=True)
+                            threading.Timer(0.35, lambda: self.sync(force_routing=True)).start()
                 finally:
                     proc.terminate()
                 if not self._stop_event.is_set():
@@ -999,6 +999,8 @@ class ControlWindow(QDialog):
         return w, sl
 
     def _tick_meter(self):
+        if self._meter_proc is None and not self._meter_stop.is_set():
+            self._start_meter()
         self.mic_meter.set_levels(self._meter_rms, self._meter_pk)
 
     def _start_meter(self):
@@ -1056,6 +1058,8 @@ class ControlWindow(QDialog):
         self.ctrl.config[key] = val
         if routing:
             self.ctrl.save_config(); self.ctrl.sync(force_routing=True); self.on_sync()
+            if key == "mic_enabled" and self.isVisible() and self.tabs.currentIndex() == 2:
+                self._stop_meter(); self._start_meter()
         else:
             self.sync_widgets(); self._sync_timer.start()
 
