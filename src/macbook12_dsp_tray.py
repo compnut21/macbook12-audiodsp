@@ -181,6 +181,10 @@ class DspController(QObject):
                     for slot in ("User 1", "User 2"):
                         if isinstance(raw["user_profiles"].get(slot), dict):
                             cfg["user_profiles"][slot].update(raw["user_profiles"][slot])
+                            tb = cfg["user_profiles"][slot].get("tone2_bands")
+                            if not isinstance(tb, list) or len(tb) != 8 or abs(tb[0][0] - 3119.27) < 5.0:
+                                base = "Workstation" if slot == "User 2" else "Apple-Like"
+                                cfg["user_profiles"][slot] = json.loads(json.dumps(PRESETS[base]))
         except Exception:
             pass
         return cfg
@@ -1124,6 +1128,7 @@ class MacBookDspTray(QSystemTrayIcon):
             self.win.eq_canvas.update()
 
 def main():
+    sys.excepthook = lambda *a: None
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     tray = MacBookDspTray(app)
