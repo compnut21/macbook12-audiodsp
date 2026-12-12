@@ -756,6 +756,8 @@ class MicCanvas(QWidget):
             fi, gi, _ = vals[i]; x, y, r = self._fx(fi), self._dy(gi), (8 if i == self.sel else 6)
             p.setBrush(QColor(col)); p.setPen(QPen(QColor("#ffffff" if i == self.sel else "#111318"), 1.5)); p.drawEllipse(QPointF(x, y), r, r)
             p.setPen(QColor("#111318")); p.setFont(QFont("Sans", 6, QFont.Weight.Bold)); p.drawText(int(x - r), int(y - r), r * 2, r * 2, Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        p.setPen(QColor("#64748b")); p.setFont(QFont("Sans", 7, QFont.Weight.Bold))
+        p.drawText(l + 6, t + 2, 110, 13, Qt.AlignmentFlag.AlignLeft, "VOICE EQUALIZER")
         sf, sg, sq = vals[self.sel]; ftxt = f"{sf/1000:.1f}kHz" if sf >= 1000 else f"{int(sf)}Hz"
         p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • {'Shelf' if self.sel == 2 else f'Q {sq:.2f}'}")
 
@@ -871,8 +873,9 @@ class ControlWindow(QDialog):
         self.cb_tm_hi = QCheckBox("Ultrasonic Notch (18.5 kHz)")
         self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
-        lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
+        lm.addWidget(self.cb_mic_en)
         self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18"), (240, "+24dB")), step=60)
+        lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
         lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8)
