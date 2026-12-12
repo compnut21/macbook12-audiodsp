@@ -253,7 +253,7 @@ class DspController(QObject):
         parts = [
             f'"norm_mix_L:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_L:Gain 2" {norm_wet:.3f}',
             f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
-            f'"hp1_L:Freq" {hpf:.2f} "hp2_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f} "hp2_R:Freq" {hpf:.2f}',
+            f'"hp1_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f}',
             f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
             f'"vareq_lo_L:Freq" {lo_f:.2f} "vareq_lo_R:Freq" {lo_f:.2f} "vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
             f'"vareq_mid_L:Freq" {mid_f:.2f} "vareq_mid_R:Freq" {mid_f:.2f} "vareq_mid_L:Gain" {mid_db:.3f} "vareq_mid_R:Gain" {mid_db:.3f}',
