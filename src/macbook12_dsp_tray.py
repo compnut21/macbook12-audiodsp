@@ -23,7 +23,7 @@ from PyQt6.QtWidgets import (
 # ==============================================================================
 # 1. Constants, Hardware Identifiers & Sound Profiles
 # ==============================================================================
-APP_VERSION = "0.4.1"
+APP_VERSION = "0.5.0"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
 PORT_SPEAKERS = "analog-output-speaker"
@@ -74,7 +74,7 @@ DEFAULT_CONFIG = {
     **PRESETS["Apple-Like"],
     "user_profiles": {
         "User 1": dict(PRESETS["Apple-Like"]),
-        "User 2": dict(PRESETS["Workstation"]),
+        "User 2": dict(PRESETS["Apple-Like"]),
     },
 }
 

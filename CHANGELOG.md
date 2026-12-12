@@ -2,7 +2,7 @@
 
 All notable changes to macbook12-audiodsp are documented in this file.
 
-## v0.4.1-dev (2026-12-11 — Pre-v0.5.0 Milestone)
+## v0.5.0 (2026-12-12)
 ### Changed & Verified
 - **Complete Apple CoreAudio Reference (`docs/APPLE_COREAUDIOD_REFERENCE.md`):** Decoded and documented the full speaker and dual-microphone DSP graphs (`builtin_speaker_out.dspg`, `builtin_microphone_general.dspg`) and binary presets (`AID5` / `AID22` / `AID23`, codename `D20`) in exact signal-chain order.
 - **4-Anchor `VarEQ` & `Tone2` / `Tone3` Parity:** Implemented piecewise-linear 4-anchor `VarEQ` interpolation (`55 -> 70 -> 90 Hz` HPF, `165 -> 120 -> 105 Hz` low-shelf, `200 -> 230 Hz` mud dip, `8000 Hz` high-shelf), Apple's 6-band `Tone2` contour, and per-channel `Tone3` driver EQs behind a phase-coherent `2250 Hz` LR4 2-way active crossover (`RL/RR` LF vs. `FL/FR` HF).

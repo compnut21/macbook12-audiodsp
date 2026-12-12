@@ -20,8 +20,8 @@ The fanless 12-inch Retina MacBook packs four matched full-range micro-drivers a
 ```text
 Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
   ├─► 1. Loudness & Excursion Front-End
-  │     ├─► Series RMS Normalizer (-14 dBFS threshold, 2:1 slow leveling)
-  │     └─► [Dynamic] 4-Anchor VarEQ Sliding Excursion HPF (55 Hz @ low vol → 90 Hz @ max vol, 24 dB/oct LR4)
+  │     ├─► 55 Hz Sidechain Series RMS Normalizer (-12 dBFS threshold, 3:1, 5.56/100 ms)
+  │     └─► [Dynamic] 4-Anchor VarEQ Sliding Excursion HPF (55 Hz @ low vol → 70 Hz @ max vol, 12 dB/oct)
   ├─► 2. Zero-Latency Psychoacoustic VirtBass
   │     └─► 42–95 Hz extraction → 2nd/3rd/4th harmonics (110–220 Hz) → zero-lookahead sidechain limiter
   ├─► 3. Tonal Contour & User Shaping
@@ -30,8 +30,8 @@ Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
   ├─► 4. 4-Band LR4 Multiband Compressor (180.18 Hz | 1147.32 Hz | 6794.81 Hz)
   │     └─► Normal mode (transient headroom + -3.0 dB master trim) or Midnight mode (evening leveling)
   └─► 5. Phase-Coherent 2250 Hz LR2 Active 2-Way Crossover & Per-Driver EQs (Tone3)
-        ├─► Inner Woofer Pair (RL, RR < 2250 Hz): 7-band Left / 6-band Right cavity compensation
-        ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ Mid-Side stage width + 6-band L / 4-band R EQ
+        ├─► Inner Woofer Pair (RL, RR < 2250 Hz): Tone3 cavity EQs + [Dynamic] Buzz LF anti-rattle guard
+        ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ stage width + Tone3 EQs + [Dynamic] ControlFreakHF guard
         └─► [Dynamic] Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
 
 ```
@@ -74,7 +74,7 @@ cd macbook12-audiodsp
 ## Roadmap toward `v1.0.0`
 - [x] **`v0.1.0` – `v0.3.1` — Foundation, Live UI & CoreAudio Decoding:** System-wide 4-channel PipeWire baseline, Wayland PyQt6 tray controller, automatic headphone bypass, and complete macOS CoreAudio (`D20`) table extraction (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
 - [x] **`v0.4.0` – `v0.4.1-dev` — Verified Active 2-Way DSP, Post-Dynamics Volume & 4-Tab UI:** Post-dynamics In-DSP Master Volume (`monitor.channel-volumes = false`), 4-anchor `VarEQ` frequency/gain interpolation (`55–90 Hz` HPF + low/high shelves), `Tone2` + per-driver `Tone3` EQs, `2250 Hz` LR4 active 2-way crossover, 4-band LR4 compressor (`Normal` / `Midnight`), 7 profiles, and live telemetry.
-- [ ] **`v0.5.0` — Next Release (Preset Voicing, Media Calibration & Code Cleanup):** Empirical preset voicing (`Apple-Like`, `Music`, `Movie`, `Broadcast`, `Workstation`), structural cleanup/documentation of `config/macbook12-dsp.conf` and `src/macbook12_dsp_tray.py`, and merging `v0.4.1-dev` into `main` for the `v0.5.0` release.
+- [x] **`v0.5.0` — Complete Apple `D20` Baseline, Dynamic Guards & Clean Architecture:** 1:1 `AID22` `Norm` (55 Hz sidechain), 4-anchor `VarEQ`, `Tone2`/`Tone3`, 4-band `Comp`, `2250 Hz` LR2 active 2-way crossover, `Buzz` (22.4 ms LF) & `ControlFreakHF` (29 ms HF) guards, KDE 16-tick (`6.25%`) volume step, and finalized CoreAudio reference docs.
 - [ ] **Future Plans (Pre-`v1.0.0`):** Dual-microphone array PipeWire capture DSP (`80 Hz` HPF + `ToneMeister` EQ + spectral noise suppression), REW sweep verification, custom icon assets, and Control Window screenshots / tab-preview GIF.
 - [ ] **`v1.0.0` — Public-Ready Goalpost:** Feature-complete speaker + microphone DSP suite, polished documentation, and first stable `v1.0.0` public release.
 
