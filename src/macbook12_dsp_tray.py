@@ -379,6 +379,8 @@ class DspController(QObject):
                 if cur_app and "pipewire" not in cur_app.lower():
                     clients.append(f"  • {cur_app} ({cur_fmt})")
         client_str = "\n".join(clients) if clients else "  • Idle (No active client streams)"
+        if not self.mic_node_id:
+            self.mic_node_id = self.find_node_id_by_name(DSP_MIC_NODE)
         hw_sink, port = self.get_hw_sink_and_port()
         jack = "Speakers (CS4208 4-Ch TDM)" if port == PORT_SPEAKERS else "Analog Headphones (Bypassed)"
         lin_v = 0.0 if self.last_vol <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (self.last_vol / 100.0))) / 20.0))
@@ -387,6 +389,7 @@ class DspController(QObject):
                 f"Active Client Streams:\n{client_str}\n\n"
                 f"DSP Input Node:  {DSP_SINK_NAME} (ID {self.node_id or 'N/A'} • 2ch F32LE 44100 Hz)\n"
                 f"DSP Output Node: effect_output.macbook12_dsp (4ch F32LE 44100 Hz)\n"
+                f"Mic DSP Node:    {DSP_MIC_NODE} (ID {self.mic_node_id or 'N/A'} • 13.5mm Cardioid -> 1ch MONO)\n"
                 f"Hardware Target: {hw_sink or 'CS4208'} ({jack})"
             ),
             "dsp": (
@@ -394,7 +397,8 @@ class DspController(QObject):
                 f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Gain: {lin_v:.2f}x / +10.9 dB Max)\n"
                 f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
                 f"Active 2-Way Split:   2250 Hz LR2 (RL/RR Woofers < 2.25 kHz | FL/FR Tweeters > 2.25 kHz)\n"
-                f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}"
+                f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}\n"
+                f"Mic Capture DSP:      {'Active' if self.config.get('mic_enabled', True) else 'Bypassed'} • {self.config.get('mic_beam_mode', 'Cardioid')} • 3-Band Comp {'On' if self.config.get('mic_dyn_enabled', False) else 'Off'}"
             ),
             "hw": (
                 f"Codec & Topology:     Cirrus Logic CS4208 • FL (HF) | RL (LF) — RR (LF) | FR (HF)\n"
@@ -852,7 +856,7 @@ class ControlWindow(QDialog):
 
         t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 10, 12, 10); cm.setSpacing(18)
         lm = QVBoxLayout(); lm.setSpacing(9)
-        self.cb_mic_en = QCheckBox("Mic DSP / Auto-Routing")
+        self.cb_mic_en = QCheckBox("Mic Processing")
         self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
         row_bm = QHBoxLayout(); row_bm.setSpacing(6); row_bm.addWidget(QLabel("Pickup:"))
         self.cb_beam = QComboBox(); self.cb_beam.addItems(["Cardioid", "Supercardioid", "Omni"])
@@ -1179,7 +1183,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_master = self.menu.addAction("DSP / Auto-Routing")
         self.act_master.setCheckable(True)
         self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
-        self.act_mic = self.menu.addAction("Mic DSP / Auto-Routing")
+        self.act_mic = self.menu.addAction("Mic Processing")
         self.act_mic.setCheckable(True)
         self.act_mic.triggered.connect(lambda c: self._tog("mic_enabled", c, True))
 
