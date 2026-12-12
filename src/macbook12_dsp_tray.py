@@ -343,7 +343,7 @@ class DspController(QObject):
             f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
             f'"mic_tm_lo:Gain" {3.0 if tm_lo else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_hi else 0.0:.2f} '
             f'"mic_eq_lo:Freq" {flo:.1f} "mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Freq" {fmid:.1f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Freq" {fhi:.1f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
-            f'"mic_lvl_sc:Freq" {pl_sc:.1f} "mic_pk_sc:Gain" {sib_sc:.1f} "mic_lvl:Threshold level (dB)" {lvl_thr:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
+            f'"mic_lvl_sc:Freq" {pl_sc:.1f} "mic_pk_sc:Gain" {sib_sc:.1f} "mbv_c1:Threshold level (dB)" {lvl_thr:.1f} "mbv_c2:Threshold level (dB)" {lvl_thr:.1f} "mbv_c3:Threshold level (dB)" {lvl_thr - 2.0:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
             f'"mic_lmix:Gain 1" {0.0 if lvl_on else 1.0:.1f} "mic_lmix:Gain 2" {1.0 if lvl_on else 0.0:.1f} '
             f'"mic_pmix:Gain 1" {0.0 if lim_on else 1.0:.1f} "mic_pmix:Gain 2" {1.0 if lim_on else 0.0:.1f} '
             f'"mic_gain:Gain 1" {out_lin:.4f}'
@@ -864,18 +864,18 @@ class ControlWindow(QDialog):
         self.cb_tm_lo.toggled.connect(lambda c: self._set("mic_tm_lo_en", c))
         self.cb_tm_hi = QCheckBox("Ultrasonic Notch (18.5 kHz -22 dB)")
         self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
-        self.cb_mdyn = QCheckBox("Broadcast Dynamics")
+        self.cb_mdyn = QCheckBox("Broadcast Compressor")
         self.cb_mdyn.toggled.connect(lambda c: self._set("mic_dyn_enabled", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
         lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
         self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18"), (240, "+24dB")), step=60)
-        lm.addStretch(); lm.addWidget(self.cb_mdyn); lm.addWidget(b_mrst)
+        lm.addWidget(self.cb_mdyn); lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8)
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
         r_dl = QHBoxLayout(); r_dl.setSpacing(10)
-        self.cb_mlvl = QCheckBox("Leveler (2.5:1)"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
+        self.cb_mlvl = QCheckBox("3-Band Comp"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
         self.cb_mplos = QCheckBox("Plosive SC (120Hz)"); self.cb_mplos.toggled.connect(lambda c: self._set("mic_plosive_sc", c))
         self.cb_mlim = QCheckBox("Limiter (6:1)"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
         self.cb_msib = QCheckBox("Sibilance SC (6.5k)"); self.cb_msib.toggled.connect(lambda c: self._set("mic_sib_sc", c))
@@ -883,7 +883,7 @@ class ControlWindow(QDialog):
         r_dl.addStretch(); rm.addLayout(r_dl)
 
         r_thr = QHBoxLayout(); r_thr.setSpacing(14)
-        c_lthr = QVBoxLayout(); self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(c_lthr, "Leveler Threshold", -30, -6, 1.0, "mic_lvl_thr", marks=((-30, "-30"), (-24, "-24"), (-18, "-18"), (-12, "-12"), (-6, "-6dB")), step=6)
+        c_lthr = QVBoxLayout(); self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(c_lthr, "3-Band Threshold", -30, -6, 1.0, "mic_lvl_thr", marks=((-30, "-30"), (-24, "-24"), (-18, "-18"), (-12, "-12"), (-6, "-6dB")), step=6)
         c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -20, -2, 1.0, "mic_pk_thr", marks=((-20, "-20"), (-14, "-14"), (-8, "-8"), (-2, "-2dB")), step=6)
         r_thr.addLayout(c_lthr, 1); r_thr.addLayout(c_pthr, 1); rm.addLayout(r_thr)
 
@@ -1095,7 +1095,7 @@ class ControlWindow(QDialog):
         for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mdyn, dyn_en), (self.cb_mlvl, c.get("mic_lvl_enabled", True)), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, c.get("mic_lim_enabled", True)), (self.cb_msib, c.get("mic_sib_sc", True))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
-        self.lbl_mlvl_thr.setText(f"Leveler Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
+        self.lbl_mlvl_thr.setText(f"3-Band Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
         self.lbl_mpk_thr.setText(f"Limiter Ceiling ({c.get('mic_pk_thr', -12.0):.0f} dB)")
         self.lbl_mpre.setText(f"Pre-Gain (+{c.get('mic_pre_db', 0.0):.1f} dB)")
         self.lbl_mgain.setText(f"Output Gain (+{c.get('mic_gain_db', 0.0):.1f} dB)")
