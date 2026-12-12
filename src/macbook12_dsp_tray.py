@@ -116,15 +116,15 @@ def compute_vareq(vol_pct, vareq_on):
         t = (v - 0.562) / 0.250
         hpf    = 55.0 + 15.0 * t
         lo_f   = 105.0
-        lo_db  = 4.5 - 4.5 * t
+        lo_db  = 4.5 - 10.5 * t
         mid_f  = 200.0 + 30.0 * t
         mid_db = -2.0 + 0.5 * t
         hi_db  = 1.5 - 4.5 * t
     else:
         t = (v - 0.812) / 0.188
-        hpf    = 70.0 + 20.0 * t
+        hpf    = 70.0
         lo_f   = 105.0
-        lo_db  = -1.5 * t
+        lo_db  = -6.0
         mid_f  = 230.0
         mid_db = -1.5
         hi_db  = -3.0 - 1.0 * t
@@ -264,6 +264,7 @@ class DspController(QObject):
             mb_params,
             f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
             f'"cf_hf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -12.50 - vol_db)):.2f}',
+            f'"buzz_lf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -6.18 - vol_db)):.2f}',
             f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
             f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
         ]
