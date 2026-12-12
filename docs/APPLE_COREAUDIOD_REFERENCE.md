@@ -33,24 +33,26 @@ Stereo Input (2ch: L, R)
   └─► SpeakerProtect (4ch) -> Ramp -> CS4208 Hardware Output
 ```
 
-### Graph & AudioUnit Notes
+### Graph & Spatial Status Notes
 - **Stereo / Spatial Processing:** Crosstalk cancellation (`box XTC` / `aufx axtc`) is commented out in `builtin_speaker_out.dspg`, and `AU/aid22-aumx-3dem-appl.aupreset` (Spatial Audio mixer) is not wired into the speaker graph. `builtin_speaker_out_general.austrip`, `_general_0.austrip`, and `_general_3.austrip` are byte-for-byte identical.
-- **`ControlFreakLF` & `ControlFreakHF` (`cfrk`):** Per-pair 2-way crossover and dynamic band-energy controllers (`LF` `< ~2.25 kHz` on `RL/RR`; `HF` `> ~2.25 kHz` on `FL/FR`). Both 1,748-byte presets share identical dynamic detector/limiter curves (`w[12]=20.0`, `w[14]=0.10`, followed by 18 sub-band cells of `3.0 / 10.0 / 0.50`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
-- **`Norm` (`ldnm`):** Target `-12.0 dB`, Ratio `3.0:1`, Attack `5.56 ms`, Release `100.0 ms`, Max Gain `10.0 dB`, Detector HPF `55.0 Hz`, Floor `-20.0 dB`.
 
 ---
 
 ## 3. Speaker DSP Stages (In Exact Signal-Flow Order)
 
-### Virtual Bass Harmonic Exciter (`VirtBass`)
-- **Fundamental Cutoff:** `95.0282 Hz` | **Upper Harmonic Target:** `179.1645 Hz`
-- **Drive / Harmonic Mix:** `7.7301 dB` drive, `5.8463` / `3.3955` harmonic weighting
+### Loudness Normalizer (`Norm` / `ldnm`)
+- **Target Level:** `-12.0 dB` | **Compression Ratio:** `3.0:1` | **Max Makeup Gain:** `+10.0 dB`
+- **Envelope & Detector:** Attack `5.56 ms`, Release `100.0 ms`, Detector HPF `55.0 Hz`, Noise-Gate Floor `-20.0 dB`
 
 ### Pre-Volume Corrective EQ (`Tone1`)
 
 | Band | Filter Type | Frequency | Q | Gain |
 | :--- | :--- | ---: | ---: | ---: |
 | 1 | Low-Pass | 55.00 Hz | 1.000 | +0.00 dB |
+
+### Virtual Bass Harmonic Exciter (`VirtBass`)
+- **Fundamental Cutoff:** `95.0282 Hz` | **Upper Harmonic Target:** `179.1645 Hz`
+- **Drive / Harmonic Mix:** `7.7301 dB` drive, `5.8463` / `3.3955` harmonic weighting
 
 ### Post-Volume Loudness Contour EQ (`Tone2`)
 
@@ -75,6 +77,9 @@ Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 | **56.2%** (Medium) | 55.00 Hz | 100.00 Hz (**+3.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+1.50 dB) | 100.00 Hz (**+1.50 dB**) | **+4.50 dB** |
 | **81.2%** (Loud) | 70.00 Hz | 100.00 Hz (-4.00 dB) | 230.00 Hz (-1.50 dB) | 8000.00 Hz (-3.00 dB) | 115.00 Hz (-2.00 dB) | -6.00 dB |
 
+
+### Master Volume & Balance (`mvol`, `mmut`)
+- **Position:** Inserted between `VarEQ` and `Comp` (`leftGain` / `rightGain` → `leftBalance` / `rightBalance`), scaling signal level into the downstream dynamic protection stages (`Comp`, `Buzz`, `ControlFreakLF/HF`, and `SpeakerProtect`).
 
 ### Per-Channel Driver Corrective EQ (`Tone3`)
 Grouped by physical driver (retaining original preset slot numbers). Left and right enclosures use distinct corrective curves to compensate for asymmetric internal chassis volumes (logic board vs. battery placement):
@@ -130,10 +135,17 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 | Mid-Bass Guard | 121.0719 Hz | -8.1571 dBFS | 1.46:1 |
 | Upper-Bass Guard | 186.1645 Hz | -8.7953 dBFS | 1.00:1 |
 
-### Driver Protection & Time Alignment (`SpeakerProtect` & `Delay` — post-`ControlFreakLF/HF`)
+### Tweeter Time-Alignment Delay (`Delay` / `cdly` on `FL / FR`)
+- **Outer Left (`FL` / `Ch0`):** `0.104 ms`
+- **Outer Right (`FR` / `Ch1`):** `0.145 ms`
+
+### Pair 2-Way Crossover & Dynamic Band Controllers (`ControlFreakLF` & `ControlFreakHF` / `cfrk`)
+- **Role:** Execute the symmetric 2-way active split (`ControlFreakLF` `< ~2.25 kHz` on `RL/RR`; `ControlFreakHF` `> ~2.25 kHz` on `FL/FR`) and per-band dynamic excursion/sibilance limiting downstream of `mvol`.
+- **Parameters:** Both 1,748-byte presets share identical 18-band dynamic detector curves (`w[12]=20.0`, `w[14]=0.10`, 18 sub-band cells of `3.0 / 10.0 / 0.50`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
+
+### Thermal & Excursion Driver Protection (`SpeakerProtect` / `atsp` -> `Ramp` -> `CS4208`)
 - **Woofer Pair (`LF` / `RL, RR`):** Voice-coil thermal limit `115.0°C` (`w[42]`), driver resonance `f0 = 391.0 Hz` (`w[16]`), protection thresholds `5.5` (`w[14]`) / `76.0` (`w[18]`).
 - **Tweeter Pair (`HF` / `FL, FR`):** High-frequency protection thresholds `12.0` (`w[56]`) / `8.0` (`w[58]`), upper reference `5000.0 Hz` (`w[74]`).
-- **Time-Alignment Delay (`Delay`):** `0.104 ms` (`Ch0 / LT`) and `0.145 ms` (`Ch1 / RT`).
 
 ---
 
