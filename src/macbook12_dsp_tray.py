@@ -223,13 +223,16 @@ class DspController(QObject):
         norm_wet = 1.00 if self.config["norm_enabled"] else 0.0
         vb_lin = (max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.45
 
+        # Keep mvol post-dynamics for 32-bit float headroom, but offset Apple AID22 Comp thresholds
+        # by -vol_db so Comp engages at the exact same acoustic level per volume tick as macOS.
+        vol_db = -26.0 * (1.0 - (max(0.0, min(100.0, vol_pct)) / 100.0))
         comp_on = bool(self.config.get("comp_enabled", True))
         is_mid = self.config.get("comp_mode") == "Midnight"
         mb_specs = [
-            ("mb1_sc4", -36.0 if is_mid else -10.50, 8.0 if is_mid else 2.0, 5.5 if is_mid else 2.0),
-            ("mb2_sc4", -36.0 if is_mid else -8.50,  7.0 if is_mid else 1.6, 6.0 if is_mid else 0.0),
-            ("mb3_sc4", -38.0 if is_mid else -8.50,  7.5 if is_mid else 1.5, 7.5 if is_mid else 0.8),
-            ("mb4_sc4", -35.0 if is_mid else -9.00,  6.0 if is_mid else 1.5, 5.0 if is_mid else 0.8),
+            ("mb1_sc4", -36.0 if is_mid else max(-40.0, min(0.0, -22.46 - vol_db)), 8.0 if is_mid else 3.4, 5.5 if is_mid else 3.0),
+            ("mb2_sc4", -36.0 if is_mid else max(-40.0, min(0.0, -15.88 - vol_db)), 7.0 if is_mid else 2.8, 6.0 if is_mid else 0.0),
+            ("mb3_sc4", -38.0 if is_mid else max(-40.0, min(0.0, -15.04 - vol_db)), 7.5 if is_mid else 1.6, 7.5 if is_mid else 1.1),
+            ("mb4_sc4", -35.0 if is_mid else max(-40.0, min(0.0, -15.13 - vol_db)), 6.0 if is_mid else 1.8, 5.0 if is_mid else 1.0),
         ]
         mb_params = " ".join(
             f'"{n}:Threshold level (dB)" {thr:.2f} "{n}:Ratio (1:n)" {rat:.2f} "{n}:Makeup gain (dB)" {mk:.2f}'
