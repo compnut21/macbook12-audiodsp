@@ -93,7 +93,14 @@ def compute_vareq(vol_pct, vareq_on):
     if v <= 0.812:
         t = v / 0.812
         lo_db = 11.5 * ((1.0 - t) ** 1.5) + 4.5 * (1.0 - (t ** 2.0))
-        hi_db = 8.0 * ((1.0 - t) ** 1.4) - 3.0 * (t ** 2)
+        if v <= 0.062:
+            hi_db = 8.0
+        elif v <= 0.312:
+            hi_db = 8.0 - 5.0 * ((v - 0.062) / 0.250)
+        elif v <= 0.562:
+            hi_db = 3.0 - 1.5 * ((v - 0.312) / 0.250)
+        else:
+            hi_db = 1.5 - 4.5 * ((v - 0.562) / 0.250)
     else:
         t = (v - 0.812) / 0.188
         lo_db = 1.1 * (1.0 - t)
@@ -192,7 +199,7 @@ class DspController(QObject):
         hpf, lo_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
         self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
 
-        lin_vol = ((max(0.0, min(100.0, vol_pct)) / 100.0) ** 1.65) * 4.0
+        lin_vol = 0.0 if vol_pct <= 0.5 else 2.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
         side_g = (0.85 * (max(0.0, min(7.5, self.config["width_db"])) / 7.5)) if self.config["width_enabled"] else 0.0
         self.last_side_g = side_g
 
@@ -202,10 +209,10 @@ class DspController(QObject):
         comp_on = bool(self.config.get("comp_enabled", True))
         is_mid = self.config.get("comp_mode") == "Midnight"
         mb_specs = [
-            ("mb1_sc4", -36.0 if is_mid else -22.46, 8.0 if is_mid else 3.4, 5.5 if is_mid else 3.0),
-            ("mb2_sc4", -36.0 if is_mid else -15.88, 7.0 if is_mid else 2.8, 6.0 if is_mid else 0.0),
-            ("mb3_sc4", -38.0 if is_mid else -15.04, 7.5 if is_mid else 1.6, 7.5 if is_mid else 1.1),
-            ("mb4_sc4", -35.0 if is_mid else -15.13, 6.0 if is_mid else 1.8, 5.0 if is_mid else 1.0),
+            ("mb1_sc4", -36.0 if is_mid else -10.50, 8.0 if is_mid else 2.0, 5.5 if is_mid else 2.0),
+            ("mb2_sc4", -36.0 if is_mid else -8.50,  7.0 if is_mid else 1.6, 6.0 if is_mid else 0.0),
+            ("mb3_sc4", -38.0 if is_mid else -8.50,  7.5 if is_mid else 1.5, 7.5 if is_mid else 0.8),
+            ("mb4_sc4", -35.0 if is_mid else -9.00,  6.0 if is_mid else 1.5, 5.0 if is_mid else 0.8),
         ]
         mb_params = " ".join(
             f'"{n}:Threshold level (dB)" {thr:.2f} "{n}:Ratio (1:n)" {rat:.2f} "{n}:Makeup gain (dB)" {mk:.2f}'

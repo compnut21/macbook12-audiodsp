@@ -35,7 +35,7 @@ Stereo Input (2ch: L, R)
 
 ### Graph & AudioUnit Notes
 - **Stereo / Spatial Processing:** Crosstalk cancellation (`box XTC` / `aufx axtc`) is commented out in `builtin_speaker_out.dspg`, and `AU/aid22-aumx-3dem-appl.aupreset` (Spatial Audio mixer) is not wired into the speaker graph. `builtin_speaker_out_general.austrip`, `_general_0.austrip`, and `_general_3.austrip` are byte-for-byte identical.
-- **`ControlFreakLF` & `ControlFreakHF` (`cfrk`):** Per-pair dynamic band-energy controllers (`LF` on `RL/RR`, `HF` on `FL/FR`). Both 1,748-byte presets share identical dynamic detector/limiter curves (`w[12]=20.0`, `w[14]=0.10`, followed by 18 sub-band cells of `3.0 / 10.0 / 0.50`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
+- **`ControlFreakLF` & `ControlFreakHF` (`cfrk`):** Per-pair 2-way crossover and dynamic band-energy controllers (`LF` `< ~2.25 kHz` on `RL/RR`; `HF` `> ~2.25 kHz` on `FL/FR`). Both 1,748-byte presets share identical dynamic detector/limiter curves (`w[12]=20.0`, `w[14]=0.10`, followed by 18 sub-band cells of `3.0 / 10.0 / 0.50`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
 - **`Norm` (`ldnm`):** Target `-12.0 dB`, Ratio `3.0:1`, Attack `5.56 ms`, Release `100.0 ms`, Max Gain `10.0 dB`, Detector HPF `55.0 Hz`, Floor `-20.0 dB`.
 
 ---
@@ -115,12 +115,12 @@ Grouped by physical driver (retaining original preset slot numbers). Left and ri
 ### 4-Band Dynamic Compressor (`Comp`)
 - **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.8140 Hz` | **Master Output Trim:** `-3.00 dB`
 
-| Band | Frequency Range | Threshold | Ratio | Makeup Gain |
-| :--- | :--- | ---: | ---: | ---: |
-| Band 1 (Low) | < 180.1849 Hz | -22.4602 dBFS | 3.4:1 | **+3.00 dB** |
-| Band 2 (Low-Mid) | 180.1849 – 1147.3245 Hz | -15.8771 dBFS | 2.8:1 | +0.00 dB |
-| Band 3 (Presence) | 1147.3245 – 6794.8140 Hz | -15.0397 dBFS | 1.6:1 | **+1.10 dB** |
-| Band 4 (Air) | > 6794.8140 Hz | -15.1330 dBFS | 1.8:1 | **+1.00 dB** |
+| Band | Frequency Range | Threshold | Ratio | Attack / Release | Makeup Gain |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| Band 1 (Low) | < 180.1849 Hz | -22.4602 dBFS | 3.4:1 | 3.28 ms / 50.0 ms | **+3.00 dB** |
+| Band 2 (Low-Mid) | 180.1849 – 1147.3245 Hz | -15.8771 dBFS | 2.8:1 | 0.06 ms / 50.0 ms | +0.00 dB |
+| Band 3 (Presence) | 1147.3245 – 6794.8140 Hz | -15.0397 dBFS | 1.6:1 | 0.08 ms / 50.0 ms | **+1.10 dB** |
+| Band 4 (Air) | > 6794.8140 Hz | -15.1330 dBFS | 1.8:1 | 1.08 ms / 50.0 ms | **+1.00 dB** |
 
 ### Anti-Rattle Low-End Limiter (`Buzz` on `RL / RR`)
 Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) with a `22.4240 ms` envelope time constant (`5` sub-bands; upper split references at `1282.97`, `1636.31`, `3308.89`, `4925.60`, and `10000.00 Hz`):
