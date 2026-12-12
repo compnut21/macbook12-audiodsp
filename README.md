@@ -18,15 +18,12 @@ Stereo App Input (Locked at 0 dBFS via monitor.channel-volumes = false)
   └─► Post-Dynamics In-DSP Master Volume → -1.5 dBFS Brickwall Limiters → CS4208 TDM
 ```
 
-### Key Features (`v0.4.1`)
-- **Post-Dynamics In-DSP Master Volume (`monitor.channel-volumes = false`):** Keeps the pre-DSP stream locked at full-scale `0 dBFS` so compressors and harmonic exciters never starve at low volume, while native desktop volume keys/OSD scale post-dynamics output cleanly.
-- **Adaptive Loudness (`VarEQ`) & Sliding Bass Cutoff (`55–90 Hz`):** Continuously adjusts Fletcher-Munson warmth, high-volume headroom flattening (`>80%`), and excursion cutoff frequency against system volume.
-- **4-Band Multiband Dynamics (`Normal` & `Midnight` Modes):** Phase-coherent 4-band LR4 compression (`180 Hz`, `1.15 kHz`, `6.8 kHz`) prevents bass hits from ducking vocals in `Normal` mode and levels dynamic range for late-night/spoken-word playback in `Midnight` mode.
-- **4-Channel Array Imaging (`FL | RL — RR | FR`):** Outer-driver (`FL / FR`) stereo stage expansion tapped ahead of asymmetric `Tone3` EQs so center-panned vocals stay rock-solid.
-- **4-Tab Hybrid Control Window & 7 Profiles:**
-  - **Tabs:** `General`, `Effects` (`Virtual Bass`, `Vocal Clarity`, `High-Frequency Air`), `Equalizer` (8-band vertical ISO octave EQ with `Smooth Curve` and `±1 dB` shelf utilities), and `Advanced` (live 1-second PipeWire stream & DSP telemetry).
-  - **Profiles:** `Apple-Like` (default), `Music`, `Movie`, `Broadcast`, `Workstation` (flat monitor reference), plus two writable custom slots (`User 1`, `User 2`).
-- **Automatic Headphone & External Output Bypass:** Event-driven (`pactl subscribe`, ~0% idle CPU) bypass when wired headphones or external Bluetooth/AirPlay/USB DAC sinks are active.
+### What It Does
+- **Authentic Mac-Like Sound on Linux:** Reconstructs Apple's 4-speaker acoustic tuning so music, movies, and calls sound full, warm, and clear instead of thin or boxy.
+- **Natural Volume Control:** Desktop volume keys and OSD work seamlessly across all 16 volume steps, automatically balancing bass warmth and clarity whether you're listening at a whisper or turned all the way up.
+- **One-Click Sound Profiles:** Switch instantly between **Apple-Like** (default), **Music**, **Movie**, **Broadcast**, and **Workstation** (flat reference), or save your own tweaks into two custom profile slots.
+- **Clean, Intuitive Control Window:** Fine-tune bass punch, vocal clarity, stereo width, late-night dynamic leveling (**Midnight Mode**), or an 8-band graphic equalizer directly from the system tray.
+- **Zero-Hassle Headphone & Bluetooth Switching:** Automatically steps aside when you plug in headphones or connect Bluetooth/AirPlay/USB audio, then re-engages the moment you switch back to internal speakers.
 
 ---
 
@@ -56,7 +53,7 @@ cd macbook12-audiodsp
 - [x] **`v0.1.0` – `v0.3.1` — Foundation, Live UI & CoreAudio Decoding:** System-wide 4-channel PipeWire baseline, Wayland PyQt6 tray controller, automatic headphone bypass, and complete macOS CoreAudio (`D20`) table extraction (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
 - [x] **`v0.4.0` – `v0.4.1-dev` — Verified 2-Way Active DSP, Post-Dynamics Volume & 4-Tab UI:** Post-dynamics In-DSP Master Volume (`monitor.channel-volumes = false`), 4-anchor `VarEQ` frequency/gain interpolation (`55–90 Hz` HPF + low/high shelves), `Tone2` + per-driver `Tone3` EQs, `2250 Hz` LR4 2-way active crossover, 4-band LR4 compressor (`Normal` / `Midnight`), 7 profiles, and live telemetry.
 - [ ] **`v0.5.0` — Next Release (Preset Voicing, Media Calibration & Code Cleanup):** Empirical preset voicing (`Apple-Like`, `Music`, `Movie`, `Broadcast`, `Workstation`), structural cleanup/documentation of `config/macbook12-dsp.conf` and `src/macbook12_dsp_tray.py`, and merging `v0.4.1-dev` into `main` for the `v0.5.0` release.
-- [ ] **Future Plans (Pre-`v1.0.0`):** Dual-microphone array PipeWire capture DSP (`80 Hz` HPF + `ToneMeister` EQ + spectral noise suppression), REW sweep verification, and Control Window UI screenshots.
+- [ ] **Future Plans (Pre-`v1.0.0`):** Dual-microphone array PipeWire capture DSP (`80 Hz` HPF + `ToneMeister` EQ + spectral noise suppression), REW sweep verification, custom icon assets, and Control Window screenshots / tab-preview GIF.
 - [ ] **`v1.0.0` — Public-Ready Goalpost:** Feature-complete speaker + microphone DSP suite, polished documentation, and first stable `v1.0.0` public release.
 
 ---
