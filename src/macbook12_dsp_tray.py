@@ -814,26 +814,28 @@ class MacBookDspTray(QSystemTrayIcon):
         self.app.setWindowIcon(self.icon_on); self.win.setWindowIcon(self.icon_on); self.setIcon(self.icon_on)
 
         self.menu = QMenu()
-        self.act_status = QAction(f"MacBook 12 DSP v{APP_VERSION}"); self.act_status.setEnabled(False)
-        self.menu.addAction(self.act_status)
+        self.act_status = self.menu.addAction(f"MacBook 12 DSP v{APP_VERSION}")
+        self.act_status.setEnabled(False)
         self.menu.addSeparator()
 
-        self.act_master = QAction("Speaker DSP Active"); self.act_master.setCheckable(True)
+        self.act_master = self.menu.addAction("Speaker DSP Active")
+        self.act_master.setCheckable(True)
         self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
-        self.menu.addAction(self.act_master)
 
         prof_menu = self.menu.addMenu("Active Profile")
         self.prof_acts = {}
         for name in ALL_PROFILES:
-            a = QAction(name); a.setCheckable(True)
+            a = prof_menu.addAction(name)
+            a.setCheckable(True)
             a.triggered.connect(lambda _, n=name: (self.ctrl.apply_profile(n), self.sync_ui()))
-            prof_menu.addAction(a); self.prof_acts[name] = a
+            self.prof_acts[name] = a
 
         self.menu.addSeparator()
-        act_open = QAction("Settings..."); act_open.triggered.connect(self.open_win); self.menu.addAction(act_open)
-        act_quit = QAction("Exit"); act_quit.triggered.connect(lambda: (self.ctrl.stop(), self.app.quit())); self.menu.addAction(act_quit)
+        self.menu.addAction("Settings...", self.open_win)
+        self.menu.addAction("Exit", lambda: (self.ctrl.stop(), self.app.quit()))
 
         self.setContextMenu(self.menu)
+        self.activated.connect(lambda r: self.open_win() if r in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick) else None)
         self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
         self.sync_ui(); self.show()
