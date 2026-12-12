@@ -940,6 +940,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.menu.addSeparator()
         self.menu.addAction("Settings...", self.open_win)
 
+        self._last_tray_state = None
         self.setContextMenu(self.menu)
         self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
@@ -962,11 +963,13 @@ class MacBookDspTray(QSystemTrayIcon):
         self.win.sync_widgets()
 
     def on_state(self, text, active):
-        label = f"MacBook 12 DSP - {text}"
-        self.act_status.setText(label)
-        self.setToolTip(label)
-        self.setIcon(self.icon_on if active else self.icon_off)
-        self.win.footer_lbl.setText(text)
+        if self._last_tray_state != (text, active):
+            self._last_tray_state = (text, active)
+            label = f"MacBook 12 DSP - {text}"
+            self.act_status.setText(label)
+            self.setToolTip(label)
+            self.setIcon(self.icon_on if active else self.icon_off)
+            self.win.footer_lbl.setText(text)
         if self.win.isVisible():
             self.win.eq_canvas.update()
 
