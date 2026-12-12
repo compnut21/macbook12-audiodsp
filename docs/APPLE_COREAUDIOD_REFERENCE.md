@@ -137,8 +137,22 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 
 ## 4. Dual-Microphone Array DSP (`D20` — Verified `AID22` `builtin_microphone_general.dspg`)
 
-- **Signal Chain (`3ch In -> 1ch Mono Out`, `blockSize = 480`):** `in (3ch)` -> `dcBlocker` (`80.0 Hz`) -> `reblocker` -> `micSense` (`aufx sens` noise reduction, `-9 / -12 dB` thresholds) -> `preDSPGain` -> `ANALY_MIC` (FFT) -> `BF` (`aufx bmfd` beamformer) -> `SYNTH_bfOut` (iFFT) -> `ToneMeister` -> `userGain` (`mvol`, `mmut`) -> `out (1ch)`
-- **Beamformer (`BF`):** Active `3,000 Hz – 10,000 Hz` spatial window, `-60.0 dB` off-axis floor, `500 ms` adaptation
+> **Hardware Capture Topology Note (`numChansIn = 3` vs. 2 Physical Mics):**
+> The 12-inch MacBook has **2 physical MEMS microphones** along the left edge (`Ch 0` Front/Primary Mic, `Ch 1` Rear/Secondary Mic). macOS opens a 3-channel (`numChansIn = 3`) CS4208 TDM capture stream where `Ch 0` & `Ch 1` carry the two physical mics and `Ch 2` carries an internal codec reference/padding slot. On Linux, `leifliddy/macbook12-audio-driver` exposes the 2 physical mics directly (`front-left,front-right` / 2ch capture), which captures 100% of the physical microphone hardware.
+
+```text
+Hardware Capture (3ch TDM: Ch0=Mic1, Ch1=Mic2, Ch2=Ref/Pad)
+  └─► dcBlocker (80.0 Hz HPF, 3ch)
+  └─► reblocker (480-sample frame alignment, 3ch)
+  └─► micSense (`aufx sens`: per-channel spectral noise reduction, -9 / -12 dB)
+  └─► preDSPGain (+34.0 dB pre-FFT mic boost)
+  └─► ANALY_MIC (Time -> Frequency FFT domain, 3ch)
+  └─► BF (`aufx bmfd` BeamItFD: 3,000–10,000 Hz spatial window, -60 dB off-axis floor, 500 ms adapt -> 1ch)
+  └─► SYNTH_bfOut (Frequency -> Time iFFT synthesis, 1ch mono)
+  └─► ToneMeister (`aufx tmst`: 110 Hz +3.0 dB shelf, 18.5 kHz -22.0 dB cut)
+  └─► userGain (`mvol`, `mmut`) -> Mono System Input (1ch)
+```
+
 - **Mic Analytical Corrective EQ (`ToneMeister`):**
 
 | Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
