@@ -20,18 +20,18 @@ The fanless 12-inch Retina MacBook packs four matched full-range micro-drivers a
 Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
   ├─► 1. Loudness & Excursion Front-End
   │     ├─► Series RMS Normalizer (-14 dBFS threshold, 2:1 slow leveling)
-  │     └─► 4-Anchor VarEQ Sliding Excursion HPF (55 Hz @ low vol → 90 Hz @ max vol, 24 dB/oct LR4)
+  │     └─► [Dynamic] 4-Anchor VarEQ Sliding Excursion HPF (55 Hz @ low vol → 90 Hz @ max vol, 24 dB/oct LR4)
   ├─► 2. Zero-Latency Psychoacoustic VirtBass
   │     └─► 42–95 Hz extraction → 2nd/3rd/4th harmonics (110–220 Hz) → zero-lookahead sidechain limiter
   ├─► 3. Tonal Contour & User Shaping
-  │     ├─► Apple Tone2 (6-band acoustic contour) + 4-Anchor VarEQ Low/Mid/Air Shelves
+  │     ├─► Apple Tone2 (6-band acoustic contour) + [Dynamic] 4-Anchor VarEQ Low/Mid/Air Shelves
   │     └─► Vocal Dialogue Boost (2.6 kHz) + 8-Band ISO Octave Graphic EQ (125 Hz – 16 kHz)
   ├─► 4. 4-Band LR4 Multiband Compressor (180.18 Hz | 1147.32 Hz | 6794.81 Hz)
   │     └─► Normal mode (transient headroom + -3.0 dB master trim) or Midnight mode (evening leveling)
   └─► 5. Phase-Coherent 2250 Hz LR4 Active 2-Way Crossover & Per-Driver EQs (Tone3)
         ├─► Inner Woofer Pair (RL, RR < 2250 Hz): 7-band Left / 6-band Right cavity compensation
         ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ Mid-Side stage width + 6-band L / 4-band R EQ
-        └─► Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
+        └─► [Dynamic] Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
 ```
 
 ### Live Tray Daemon Control Loop (`src/macbook12_dsp_tray.py`)
