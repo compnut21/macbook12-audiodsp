@@ -706,8 +706,6 @@ class MicCanvas(QWidget):
         p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • {'Shelf' if self.sel == 2 else f'Q {sq:.2f}'}")
 
 class ControlWindow(QDialog):
-    mic_level = pyqtSignal(float, float)
-
     def __init__(self, ctrl, on_sync):
         super().__init__()
         self.ctrl = ctrl
@@ -826,7 +824,6 @@ class ControlWindow(QDialog):
         rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
-        self.mic_level.connect(self.mic_meter.set_levels)
         r_dl = QHBoxLayout(); r_dl.setSpacing(14)
         self.cb_mlvl = QCheckBox("Leveler (2.5:1 RMS)"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
         self.cb_mlim = QCheckBox("Peak Limiter (6:1)"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
@@ -880,6 +877,9 @@ class ControlWindow(QDialog):
         self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(35)
         self._sync_timer.timeout.connect(self._flush_sync)
         self._meter_proc = None; self._meter_stop = threading.Event()
+        self._meter_rms = -60.0; self._meter_pk = -60.0
+        self._meter_timer = QTimer(self); self._meter_timer.setInterval(16)
+        self._meter_timer.timeout.connect(self._tick_meter)
         self.tel_timer = QTimer(self); self.tel_timer.setInterval(1000)
         self.tel_timer.timeout.connect(self._refresh_telemetry)
         self.tabs.currentChanged.connect(self._on_tab_change)
@@ -895,10 +895,17 @@ class ControlWindow(QDialog):
         box.addWidget(w); box.addWidget(sl); layout.addLayout(box)
         return w, sl
 
+    def _tick_meter(self):
+        # Smooth 60 FPS ballistic decay (-0.45 dB/frame = -27 dB/sec) between 16 ms audio chunks
+        next_rms = max(self._meter_rms, self.mic_meter.rms_db - 0.45)
+        self.mic_meter.set_levels(next_rms, self._meter_pk)
+
     def _start_meter(self):
         if self._meter_proc is not None:
             return
         self._meter_stop.clear()
+        self._meter_rms = self._meter_pk = -60.0
+        self._meter_timer.start()
         def _run():
             src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
             p = subprocess.Popen(
@@ -908,7 +915,7 @@ class ControlWindow(QDialog):
             self._meter_proc = p
             try:
                 while not self._meter_stop.is_set():
-                    buf = p.stdout.read(1280)
+                    buf = p.stdout.read(512)
                     if not buf:
                         break
                     arr = array("h"); arr.frombytes(buf[:len(buf) & ~1])
@@ -916,13 +923,16 @@ class ControlWindow(QDialog):
                         continue
                     pk = max(abs(min(arr)), max(arr)) / 32768.0
                     rms = math.sqrt(sum(x * x for x in arr) / len(arr)) / 32768.0
-                    self.mic_level.emit(20.0 * math.log10(max(1e-3, rms)), 20.0 * math.log10(max(1e-3, pk)))
+                    self._meter_rms = 20.0 * math.log10(max(1e-3, rms))
+                    self._meter_pk = 20.0 * math.log10(max(1e-3, pk))
             finally:
                 p.terminate(); self._meter_proc = None
         threading.Thread(target=_run, daemon=True).start()
 
     def _stop_meter(self):
+        self._meter_timer.stop()
         self._meter_stop.set()
+        self._meter_rms = self._meter_pk = -60.0
         if self._meter_proc:
             self._meter_proc.terminate(); self._meter_proc = None
         self.mic_meter.set_levels(-60.0, -60.0)
