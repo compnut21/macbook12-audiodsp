@@ -688,6 +688,8 @@ class MicCanvas(QWidget):
         p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • {'Shelf' if self.sel == 2 else f'Q {sq:.2f}'}")
 
 class ControlWindow(QDialog):
+    mic_level = pyqtSignal(float)
+
     def __init__(self, ctrl, on_sync):
         super().__init__()
         self.ctrl = ctrl
@@ -804,6 +806,7 @@ class ControlWindow(QDialog):
         rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
+        self.mic_level.connect(self.mic_meter.set_db)
         r_dl = QHBoxLayout(); r_dl.setSpacing(14)
         self.cb_mlvl = QCheckBox("Leveler (2.5:1 RMS)"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
         self.cb_mlim = QCheckBox("Peak Limiter (6:1)"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
@@ -878,16 +881,18 @@ class ControlWindow(QDialog):
         self._meter_stop.clear()
         def _run():
             src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
-            p = subprocess.Popen(["pw-cat", "--record", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            p = subprocess.Popen(
+                ["pw-cat", "--record", "--raw", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"],
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
+            )
             self._meter_proc = p
             try:
                 while not self._meter_stop.is_set():
-                    buf = p.stdout.read1(640)
+                    buf = p.stdout.read(640)
                     if not buf:
                         break
                     pk = max(abs(int.from_bytes(buf[i:i+2], "little", signed=True)) for i in range(0, len(buf) - 1, 2)) / 32768.0
-                    db = 20.0 * math.log10(max(1e-3, pk))
-                    QTimer.singleShot(0, lambda d=db: self.mic_meter.set_db(d))
+                    self.mic_level.emit(20.0 * math.log10(max(1e-3, pk)))
             finally:
                 p.terminate(); self._meter_proc = None
         threading.Thread(target=_run, daemon=True).start()
