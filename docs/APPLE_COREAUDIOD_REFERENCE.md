@@ -8,10 +8,14 @@ Complete DSP architecture and decoded filter parameters extracted from macOS Ven
 
 ## 1. Hardware Topology & Channel Mapping
 
-- **Physical Speaker Layout (Left → Right across keyboard deck):** **`FL`** (Outer Left), **`RL`** (Inner Left), **`RR`** (Inner Right), **`FR`** (Outer Right).
-- **Virtual 2-Way Active Architecture:** All four physical transducers are identical full-range micro-drivers. macOS assigns **`RL` / `RR`** to a low-frequency (`LF` woofer) role and **`FL` / `FR`** to a high-frequency (`HF` tweeter) role via `Tone3` crossover filtering to prevent Doppler intermodulation.
-- **Raw `CS4208` Hardware TDM Slots (`0, 1, 2, 3`):** `0 = FL (Outer L)`, `1 = RR (Inner R)`, `2 = RL (Inner L)`, `3 = FR (Outer R)`.
-- **Linux PipeWire / ALSA `analog-surround-40` Map:** `[ FL, FR, RL, RR ]` (remapped from TDM slots by `macbook12-audio-driver`).
+All four physical transducers are identical full-range micro-drivers. macOS assigns the inner pair (**`RL` / `RR`**) to a low-frequency (`LF` woofer) role and the outer pair (**`FL` / `FR`**) to a high-frequency (`HF` tweeter) role via `Tone3` crossover filtering to prevent Doppler intermodulation.
+
+| Physical Position (L → R) | PipeWire Channel | `Tone3` Channel | CS4208 TDM Slot | Active Acoustic Role |
+| :--- | :--- | :--- | ---: | :--- |
+| **Outer Left** | `FL` | `Ch0` (`LT`) | `0` | High-Frequency (`HF` Tweeter) |
+| **Inner Left** | `RL` | `Ch2` (`LW`) | `2` | Low-Frequency (`LF` Woofer) |
+| **Inner Right** | `RR` | `Ch3` (`RW`) | `1` | Low-Frequency (`LF` Woofer) |
+| **Outer Right** | `FR` | `Ch1` (`RT`) | `3` | High-Frequency (`HF` Tweeter) |
 
 ---
 
@@ -74,39 +78,39 @@ Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 | ~~7–12~~ | ~~Peaking *(Disabled)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28~~ |
 
 ### Per-Channel Driver Corrective EQ (`Tone3`)
-Each slot targets a specific speaker channel (`FL (Ch0)`, `FR (Ch1)`, `RL (Ch2)`, `RR (Ch3)`, or `All 4 Channels`). Left and right enclosures use distinct corrective curves to compensate for asymmetric internal chassis volumes (logic board vs. battery placement):
+Grouped by physical driver (retaining original preset slot numbers). Left and right enclosures use distinct corrective curves to compensate for asymmetric internal chassis volumes (logic board vs. battery placement):
 
 | Slot | Target Channel | Filter Type | Frequency (Hz) | Q | Gain (dB) |
 | :--- | :--- | :--- | ---: | ---: | ---: |
-| ~~1~~ | ~~None *(Disabled)*~~ | ~~Notch~~ | ~~1006.58~~ | ~~671.053~~ | ~~-2.66~~ |
-| ~~2–4~~ | ~~All 4 Channels *(Bypassed)*~~ | ~~LPF / HPF~~ | ~~49.68 / 18k / 2k~~ | ~~19.5–11k~~ | ~~+0.00~~ |
-| 5 | `RR (Ch3)` | High-Pass | 2120.00 | 0.620 | +0.00 |
-| 6 | `RL (Ch2)` | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
-| 7 | `RL (Ch2)` | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
-| 8 | `RL (Ch2)` | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
-| 9 | `RL (Ch2)` | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
-| 10 | `RL (Ch2)` | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
-| 11 | `RL (Ch2)` | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
-| 12 | `RL (Ch2)` | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
-| 13 | `RR (Ch3)` | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
-| 14 | `RR (Ch3)` | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
-| 15 | `RR (Ch3)` | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
-| ~~16~~ | ~~`RL/RR (Ch2–3, Disabled)`~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
-| 17 | `RR (Ch3)` | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
-| 18 | `RR (Ch3)` | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
-| 19 | `RR (Ch3)` | Low-Pass | 2360.00 | 0.450 | +0.00 |
-| 20 | `FL (Ch0)` | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
-| 21 | `FL (Ch0)` | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
+| 25 | `FL (Ch0)` | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
 | 22 | `FL (Ch0)` | Peaking (Bell) | 1750.00 | 1.850 | -13.20 |
 | 23 | `FL (Ch0)` | Peaking (Bell) | 3450.00 | 2.829 | -8.94 |
+| 21 | `FL (Ch0)` | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
 | 24 | `FL (Ch0)` | Peaking (Bell) | 5450.00 | 3.592 | -4.50 |
-| 25 | `FL (Ch0)` | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
-| 26 | `RR (Ch3)` | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
-| 27 | `RR (Ch3)` | Low-Pass | 2430.00 | 3.000 | +0.00 |
+| 20 | `FL (Ch0)` | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
+| 31 | `FR (Ch1)` | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
+| 30 | `FR (Ch1)` | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
 | 28 | `FR (Ch1)` | Peaking (Bell) | 4325.34 | 1.910 | -11.95 |
 | 29 | `FR (Ch1)` | Peaking (Bell) | 10900.00 | 3.000 | -6.50 |
-| 30 | `FR (Ch1)` | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
-| 31 | `FR (Ch1)` | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
+| 8 | `RL (Ch2)` | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
+| 6 | `RL (Ch2)` | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
+| 9 | `RL (Ch2)` | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
+| 7 | `RL (Ch2)` | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
+| 10 | `RL (Ch2)` | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
+| 12 | `RL (Ch2)` | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
+| 11 | `RL (Ch2)` | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
+| 15 | `RR (Ch3)` | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
+| 14 | `RR (Ch3)` | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
+| 18 | `RR (Ch3)` | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
+| 26 | `RR (Ch3)` | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
+| 17 | `RR (Ch3)` | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
+| 13 | `RR (Ch3)` | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
+| 5 | `RR (Ch3)` | High-Pass | 2120.00 | 0.620 | +0.00 |
+| 19 | `RR (Ch3)` | Low-Pass | 2360.00 | 0.450 | +0.00 |
+| 27 | `RR (Ch3)` | Low-Pass | 2430.00 | 3.000 | +0.00 |
+| ~~1~~ | ~~None *(Disabled)*~~ | ~~Notch~~ | ~~1006.58~~ | ~~671.053~~ | ~~-2.66~~ |
+| ~~2–4~~ | ~~All 4 Channels *(Bypassed)*~~ | ~~LPF / HPF~~ | ~~49.68 / 18000 / 2000~~ | ~~19.5–11098~~ | ~~+0.00~~ |
+| ~~16~~ | ~~`RL/RR (Ch2–3, Disabled)`~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
 
 ### 4-Band Dynamic Compressor (`Comp`)
 - **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.8140 Hz` | **Master Output Trim:** `-3.00 dB`
