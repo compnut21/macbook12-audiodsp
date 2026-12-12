@@ -530,7 +530,7 @@ class ControlWindow(QDialog):
         root = QVBoxLayout(self); root.setContentsMargins(14, 12, 14, 12); root.setSpacing(10)
 
         top = QHBoxLayout(); top.setSpacing(10)
-        self.cb_master = QCheckBox("Speaker DSP Active")
+        self.cb_master = QCheckBox("Enable Speaker DSP & Auto-Routing")
         self.cb_master.toggled.connect(lambda c: self._set("dsp_enabled", c, True))
         top.addWidget(self.cb_master); top.addStretch(); top.addWidget(QLabel("Profile:"))
         self.cb_profile = QComboBox(); self.cb_profile.addItems(ALL_PROFILES); self.cb_profile.setMinimumWidth(165)
@@ -818,7 +818,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_status.setEnabled(False)
         self.menu.addSeparator()
 
-        self.act_master = self.menu.addAction("Speaker DSP Active")
+        self.act_master = self.menu.addAction("Enable Speaker DSP & Auto-Routing")
         self.act_master.setCheckable(True)
         self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
 
@@ -832,10 +832,8 @@ class MacBookDspTray(QSystemTrayIcon):
 
         self.menu.addSeparator()
         self.menu.addAction("Settings...", self.open_win)
-        self.menu.addAction("Exit", lambda: (self.ctrl.stop(), self.app.quit()))
 
         self.setContextMenu(self.menu)
-        self.activated.connect(lambda r: self.open_win() if r == QSystemTrayIcon.ActivationReason.DoubleClick else None)
         self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
         self.sync_ui(); self.show()
