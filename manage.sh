@@ -110,9 +110,17 @@ ensure_surround_profile() {
   pactl set-card-profile "$card" "$target_prof" 2>/dev/null || true
 }
 
+configure_kde_volume_step() {
+  if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
+    echo "[*] Setting KDE Plasma volume step to 6.25% (16 ticks, matching macOS HUD)..."
+    kwriteconfig6 --file plasmarc --group General --key VolumeStep 6.25 2>/dev/null || true
+  fi
+}
+
 install_dsp() {
   check_deps
   ensure_surround_profile
+  configure_kde_volume_step
 
   echo "[*] Installing system-wide PipeWire DSP configuration (requires sudo)..."
   # Remove any legacy user-level DSP config so PipeWire never loads a duplicate sink
@@ -146,7 +154,14 @@ install_dsp() {
   echo "[+] Install complete! System-wide DSP and userspace tray controller are active."
 }
 
-uninstall_dsp() {
+unconfigure_kde_volume_step() {
+  if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
+    echo "[*] Setting KDE Plasma volume step to 6.25% (16 ticks, matching macOS HUD)..."
+    kwriteconfig6 --file plasmarc --group General --key VolumeStep 6.25 2>/dev/null || true
+  fi
+}
+
+install_dsp() {
   echo "[*] Stopping and disabling userspace tray service..."
   systemctl --user disable --now macbook12-dsp.service 2>/dev/null || true
 

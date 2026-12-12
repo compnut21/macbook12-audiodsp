@@ -5,7 +5,7 @@ System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for 
 ## Overview
 The fanless 12-inch Retina MacBook uses four micro-drivers arranged left-to-right across the keyboard deck (**`FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right**) and relies heavily on macOS CoreAudio DSP (`D20`) to sound full and balanced.
 
-`macbook12-audiodsp` pairs **empirical REW unibody acoustic corrections** (taming the `890 Hz` and `1375 Hz` aluminum chassis resonances and `5.5 kHz` upper-mid glare) with a **clean-slate PipeWire signal chain modeled on Apple's `D20` architecture**:
+`macbook12-audiodsp` recreates Apple's macOS CoreAudio (`D20`) 2-way active speaker DSP architecture in native PipeWire:
 
 ```text
 Stereo App Input (Locked at 0 dBFS via monitor.channel-volumes = false)
@@ -20,11 +20,11 @@ Stereo App Input (Locked at 0 dBFS via monitor.channel-volumes = false)
 
 ### Key Features (`v0.4.1`)
 - **Post-Dynamics In-DSP Master Volume (`monitor.channel-volumes = false`):** Keeps the pre-DSP stream locked at full-scale `0 dBFS` so compressors and harmonic exciters never starve at low volume, while native desktop volume keys/OSD scale post-dynamics output cleanly.
-- **Adaptive Loudness (`VarEQ`) & Adaptive Bass Cutoff (`115–160 Hz`):** Continuously adjusts Fletcher-Munson warmth, high-volume headroom flattening (`>80%`), and excursion cutoff frequency against system volume.
+- **Adaptive Loudness (`VarEQ`) & Sliding Bass Cutoff (`55–90 Hz`):** Continuously adjusts Fletcher-Munson warmth, high-volume headroom flattening (`>80%`), and excursion cutoff frequency against system volume.
 - **4-Band Multiband Dynamics (`Normal` & `Midnight` Modes):** Phase-coherent 4-band LR4 compression (`180 Hz`, `1.15 kHz`, `6.8 kHz`) prevents bass hits from ducking vocals in `Normal` mode and levels dynamic range for late-night/spoken-word playback in `Midnight` mode.
-- **4-Channel Array Imaging (`FL | RL — RR | FR`):** Band-limited (`800 Hz – 9 kHz`) outer-driver stereo stage expansion paired with an inner-driver (`RL / RR`) center vocal anchor.
+- **4-Channel Array Imaging (`FL | RL — RR | FR`):** Outer-driver (`FL / FR`) stereo stage expansion tapped ahead of asymmetric `Tone3` EQs so center-panned vocals stay rock-solid.
 - **4-Tab Hybrid Control Window & 7 Profiles:**
-  - **Tabs:** `General`, `Effects` (`Virtual Bass`, `Sub-Harmonic Synthesis`, `Vocal Clarity`, `Air`), `Equalizer` (8-band vertical ISO octave EQ with `Smooth Curve` and `±1 dB` shelf utilities), and `Advanced` (live 1-second PipeWire stream & DSP telemetry).
+  - **Tabs:** `General`, `Effects` (`Virtual Bass`, `Vocal Clarity`, `High-Frequency Air`), `Equalizer` (8-band vertical ISO octave EQ with `Smooth Curve` and `±1 dB` shelf utilities), and `Advanced` (live 1-second PipeWire stream & DSP telemetry).
   - **Profiles:** `Apple-Like` (default), `Music`, `Movie`, `Broadcast`, `Workstation` (flat monitor reference), plus two writable custom slots (`User 1`, `User 2`).
 - **Automatic Headphone & External Output Bypass:** Event-driven (`pactl subscribe`, ~0% idle CPU) bypass when wired headphones or external Bluetooth/AirPlay/USB DAC sinks are active.
 
