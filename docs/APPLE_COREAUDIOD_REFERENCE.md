@@ -135,14 +135,6 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 | Mid-Bass Guard | 121.0719 Hz | -8.1571 dBFS | 1.46:1 |
 | Upper-Bass Guard | 186.1645 Hz | -8.7953 dBFS | 1.00:1 |
 
-### Tweeter Time-Alignment Delay (`Delay` / `cdly` on `FL / FR`)
-Compensates for physical acoustic path-length differences between the outer tweeter pair (`FL`, `FR`) and inner woofer pair (`RL`, `RR`) ahead of `ControlFreakHF`:
-
-| Target Channel | Delay Time | Purpose |
-| :--- | ---: | :--- |
-| `FL` (`Ch0` / Outer Left) | 0.104 ms | Acoustic arrival alignment with `RL` (`Ch2`) |
-| `FR` (`Ch1` / Outer Right) | 0.145 ms | Acoustic arrival alignment with `RR` (`Ch3`) |
-
 ### Pair 2-Way Crossover & Dynamic Band Controllers (`ControlFreakLF` & `ControlFreakHF` / `cfrk`)
 Executes the symmetric 2-way active split (`ControlFreakLF` `< ~2.25 kHz` on `RL / RR`; `ControlFreakHF` `> ~2.25 kHz` on `FL / FR`) and per-band dynamic excursion/sibilance limiting downstream of `mvol`:
 
@@ -150,6 +142,14 @@ Executes the symmetric 2-way active split (`ControlFreakLF` `< ~2.25 kHz` on `RL
 | :--- | :--- | ---: | ---: | :--- |
 | `ControlFreakLF` (`RL / RR`) | Woofer Pair (`< ~2.25 kHz`) | 0.0 ms | 1.00 | 18 sub-band dynamic cells (`20.0 ms` attack, `0.10 ms` release) |
 | `ControlFreakHF` (`FL / FR`) | Tweeter Pair (`> ~2.25 kHz`) | 29.0 ms | 0.50 | Identical 18 sub-band curves with HF sibilance/breakup hold |
+
+### Tweeter Time-Alignment Delay (`Delay` / `cdly` on `FL / FR`)
+Compensates for physical acoustic path-length differences between the outer tweeter pair (`FL`, `FR`) and inner woofer pair (`RL`, `RR`) ahead of `ControlFreakHF`:
+
+| Target Channel | Delay Time | Purpose |
+| :--- | ---: | :--- |
+| `FL` (`Ch0` / Outer Left) | 0.104 ms | Acoustic arrival alignment with `RL` (`Ch2`) |
+| `FR` (`Ch1` / Outer Right) | 0.145 ms | Acoustic arrival alignment with `RR` (`Ch3`) |
 
 ### Thermal & Excursion Driver Protection (`SpeakerProtect` / `atsp` → `Ramp` → `CS4208`)
 Final hardware protection stage modeling voice-coil temperature and cone excursion ahead of the `Ramp` block and Cirrus Logic `CS4208` output:
