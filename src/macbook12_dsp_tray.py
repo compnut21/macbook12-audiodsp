@@ -624,16 +624,19 @@ class MicMeter(QWidget):
         self.pk_db = max(-60.0, min(0.0, pk_db))
         if self.pk_db >= self.hold_db or self._hold_ticks <= 0:
             self.hold_db = self.pk_db
-            self._hold_ticks = 30
+            self._hold_ticks = 20
         else:
             self._hold_ticks -= 1
-            self.hold_db = max(self.pk_db, self.hold_db - 0.8)
+            self.hold_db = max(self.pk_db, self.hold_db - 1.8)
         self.update()
 
     def paintEvent(self, _):
         p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         w, h = self.width() - 108, self.height() - 2
         p.fillRect(0, 1, w, h, QColor("#171a21"))
+        pw = int(w * ((self.pk_db + 60.0) / 60.0))
+        if pw > 0:
+            p.fillRect(0, 1, pw, h, QColor(56, 189, 248, 70))
         rw = int(w * ((self.rms_db + 60.0) / 60.0))
         if rw > 0 and self._grad:
             p.fillRect(0, 1, rw, h, self._grad)
@@ -896,9 +899,7 @@ class ControlWindow(QDialog):
         return w, sl
 
     def _tick_meter(self):
-        # Smooth 60 FPS ballistic decay (-0.45 dB/frame = -27 dB/sec) between 16 ms audio chunks
-        next_rms = max(self._meter_rms, self.mic_meter.rms_db - 1.15)
-        self.mic_meter.set_levels(next_rms, self._meter_pk)
+        self.mic_meter.set_levels(self._meter_rms, self._meter_pk)
 
     def _start_meter(self):
         if self._meter_proc is not None:
