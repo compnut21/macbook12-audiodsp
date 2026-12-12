@@ -856,7 +856,7 @@ class ControlWindow(QDialog):
 
         t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 10, 12, 10); cm.setSpacing(18)
         lm = QVBoxLayout(); lm.setSpacing(9)
-        self.cb_mic_en = QCheckBox("Mic Processing")
+        self.cb_mic_en = QCheckBox("Enable Microphone DSP")
         self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
         row_bm = QHBoxLayout(); row_bm.setSpacing(6); row_bm.addWidget(QLabel("Pickup:"))
         self.cb_beam = QComboBox(); self.cb_beam.addItems(["Cardioid", "Supercardioid", "Omni"])
@@ -1183,7 +1183,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_master = self.menu.addAction("DSP / Auto-Routing")
         self.act_master.setCheckable(True)
         self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
-        self.act_mic = self.menu.addAction("Mic Processing")
+        self.act_mic = self.menu.addAction("Mic DSP")
         self.act_mic.setCheckable(True)
         self.act_mic.triggered.connect(lambda c: self._tog("mic_enabled", c, True))
 
