@@ -609,6 +609,7 @@ class MicMeter(QWidget):
     def __init__(self):
         super().__init__()
         self.rms_db, self.pk_db, self.hold_db, self._hold_ticks = -60.0, -60.0, -60.0, 0
+        self._rms_sq = 1e-6
         self._grad = None
         self.setFixedHeight(16)
 
@@ -619,15 +620,23 @@ class MicMeter(QWidget):
         self._grad = g
         super().resizeEvent(e)
 
-    def set_levels(self, rms_db, pk_db):
-        self.rms_db = max(-60.0, min(0.0, rms_db))
-        self.pk_db = max(-60.0, min(0.0, pk_db))
-        if self.pk_db >= self.hold_db or self._hold_ticks <= 0:
-            self.hold_db = self.pk_db
-            self._hold_ticks = 20
+    def set_levels(self, inst_rms_db, inst_pk_db):
+        # 300 ms broadcast RMS power integration (alpha = 1 - exp(-16.67ms / 300ms) = 0.054)
+        inst_sq = 10.0 ** (max(-60.0, min(0.0, inst_rms_db)) / 10.0)
+        self._rms_sq += 0.054 * (inst_sq - self._rms_sq)
+        self.rms_db = max(-60.0, min(0.0, 10.0 * math.log10(max(1e-6, self._rms_sq))))
+
+        # Instant attack + -28 dB/s (-0.46 dB/frame) decay on translucent Peak bar
+        clamped_pk = max(-60.0, min(0.0, inst_pk_db))
+        self.pk_db = clamped_pk if clamped_pk >= self.pk_db else max(clamped_pk, self.pk_db - 0.46)
+
+        # 350 ms (21 frames) Peak-Hold tick + -1.2 dB/frame decay
+        if clamped_pk >= self.hold_db or self._hold_ticks <= 0:
+            self.hold_db = clamped_pk
+            self._hold_ticks = 21
         else:
             self._hold_ticks -= 1
-            self.hold_db = max(self.pk_db, self.hold_db - 1.8)
+            self.hold_db = max(clamped_pk, self.hold_db - 1.2)
         self.update()
 
     def paintEvent(self, _):
@@ -636,7 +645,7 @@ class MicMeter(QWidget):
         p.fillRect(0, 1, w, h, QColor("#171a21"))
         pw = int(w * ((self.pk_db + 60.0) / 60.0))
         if pw > 0:
-            p.fillRect(0, 1, pw, h, QColor(56, 189, 248, 70))
+            p.fillRect(0, 1, pw, h, QColor(56, 189, 248, 85))
         rw = int(w * ((self.rms_db + 60.0) / 60.0))
         if rw > 0 and self._grad:
             p.fillRect(0, 1, rw, h, self._grad)
@@ -899,10 +908,7 @@ class ControlWindow(QDialog):
         return w, sl
 
     def _tick_meter(self):
-        cur = self.mic_meter.rms_db
-        tgt = self._meter_rms
-        sm = cur + (0.75 if tgt > cur else 0.45) * (tgt - cur)
-        self.mic_meter.set_levels(sm, self._meter_pk)
+        self.mic_meter.set_levels(self._meter_rms, self._meter_pk)
 
     def _start_meter(self):
         if self._meter_proc is not None:
