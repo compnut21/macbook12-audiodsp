@@ -51,8 +51,8 @@ ISO_8BAND_FLAT = [
 ]
 TONE2_DISPLAY_ORDER = (0, 1, 2, 3, 4, 5, 6, 7)
 EQ_COLORS = ("#14b8a6", "#f97316", "#eab308", "#22c55e", "#38bdf8", "#a855f7", "#ec4899", "#f43f5e")
-GRID_F = (40, 63, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
-_LOG_SPAN = math.log10(20000.0 / 40.0)
+GRID_F = (60, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
+_LOG_SPAN = math.log10(20000.0 / 60.0)
 GRID_DB = (-12, -6, 0, 6, 12)
 
 def _t2_with_gains(gains):
@@ -421,7 +421,7 @@ def _hdr(text):
 _PLOT_GRID = tuple(
     (i / 140.0, math.cos(2.0 * math.pi * f / 44100.0), math.sin(2.0 * math.pi * f / 44100.0),
      math.cos(4.0 * math.pi * f / 44100.0), math.sin(4.0 * math.pi * f / 44100.0))
-    for i, f in enumerate(40.0 * ((20000.0 / 40.0) ** (k / 140.0)) for k in range(141))
+    for i, f in enumerate(60.0 * ((20000.0 / 60.0) ** (k / 140.0)) for k in range(141))
 )
 
 def _bq_db_trig(kind, c1, s1, c2, s2, f0, q, g, fs=44100.0):
@@ -445,8 +445,8 @@ class EqCanvas(QWidget):
         super().__init__(); self.ctrl, self.on_change, self.sel_disp, self.dragging, self.active_param = ctrl, on_change, 4, None, "q"
         self.setMinimumHeight(215)
     def _r(self): return 40, 10, self.width() - 52, self.height() - 32
-    def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(40.0, min(20000.0, f)) / 40.0) / _LOG_SPAN)
-    def _xf(self, x): l, _, w, _ = self._r(); return 40.0 * ((20000.0 / 40.0) ** max(0.0, min(1.0, (x - l) / max(1, w))))
+    def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(60.0, min(20000.0, f)) / 60.0) / _LOG_SPAN)
+    def _xf(self, x): l, _, w, _ = self._r(); return 60.0 * ((20000.0 / 60.0) ** max(0.0, min(1.0, (x - l) / max(1, w))))
     def _dy(self, d): _, t, _, h = self._r(); return t + h * (0.5 - max(-15.0, min(15.0, d)) / 30.0)
     def _yd(self, y): _, t, _, h = self._r(); return (0.5 - max(0.0, min(1.0, (y - t) / max(1, h)))) * 30.0
     def selected_slot(self): return TONE2_DISPLAY_ORDER[self.sel_disp]
@@ -469,7 +469,7 @@ class EqCanvas(QWidget):
         slot = self.selected_slot()
         param = "gain" if (self.active_param == "q" and slot in (0, 7)) else self.active_param
         if param == "freq":
-            b[0] = round(max(40.0, min(20000.0, b[0] * (1.03 if step > 0 else 1.0 / 1.03))), 1)
+            b[0] = round(max(60.0, min(20000.0, b[0] * (1.03 if step > 0 else 1.0 / 1.03))), 1)
         elif param == "gain":
             b[2] = max(-12.0, min(12.0, round((b[2] + 0.25 * step) * 4.0) / 4.0))
         else:
@@ -503,9 +503,9 @@ class EqCanvas(QWidget):
         dp = QPainterPath()
         hpf_now = self.ctrl.last_hpf
         for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-            lf_lim = _bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 85.0, 0.707, 0.0)
-            hf_lim = 2.0 * _bq_db_trig("lp", c1, s1, c2, s2, 17500.0, 0.707, 0.0)
-            yd = self._dy(lf_lim + hf_lim)
+            lf_prot = _bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 70.0, 0.707, 0.0)
+            hf_prot = _bq_db_trig("pk", c1, s1, c2, s2, 9250.0, 2.376, -4.0) + _bq_db_trig("hs", c1, s1, c2, s2, 16500.0, 0.707, -9.0)
+            yd = self._dy(lf_prot + hf_prot)
             dp.moveTo(QPointF(l + w * u, yd)) if j == 0 else dp.lineTo(QPointF(l + w * u, yd))
         p.setPen(QPen(QColor("#64748b"), 1.2, Qt.PenStyle.DotLine)); p.drawPath(dp)
         p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
@@ -586,7 +586,7 @@ class ControlWindow(QDialog):
         insp = QHBoxLayout(); insp.setSpacing(8)
         self.lbl_eq_sel = QLabel("Band 5:")
         self.lbl_eq_sel.setStyleSheet("font-weight: 600;")
-        self.sp_eq_f = QDoubleSpinBox(); self.sp_eq_f.setRange(40.0, 20000.0); self.sp_eq_f.setDecimals(1); self.sp_eq_f.setSingleStep(10.0); self.sp_eq_f.setSuffix(" Hz")
+        self.sp_eq_f = QDoubleSpinBox(); self.sp_eq_f.setRange(60.0, 20000.0); self.sp_eq_f.setDecimals(1); self.sp_eq_f.setSingleStep(10.0); self.sp_eq_f.setSuffix(" Hz")
         self.sp_eq_g = QDoubleSpinBox(); self.sp_eq_g.setRange(-12.0, 12.0); self.sp_eq_g.setDecimals(2); self.sp_eq_g.setSingleStep(0.25); self.sp_eq_g.setSuffix(" dB")
         self.sp_eq_q = QDoubleSpinBox(); self.sp_eq_q.setRange(0.10, 10.00); self.sp_eq_q.setDecimals(2); self.sp_eq_q.setSingleStep(0.05); self.sp_eq_q.setPrefix("Q ")
         self.sl_eq_fine = ClickSlider(Qt.Orientation.Horizontal); self.sl_eq_fine.setRange(0, 1000)
@@ -699,7 +699,7 @@ class ControlWindow(QDialog):
         if p == "q" and slot in (0, 7):
             p = "gain"
         if p == "freq":
-            self._set_t2(slot, 0, round(40.0 * ((20000.0 / 40.0) ** t), 1))
+            self._set_t2(slot, 0, round(60.0 * ((20000.0 / 60.0) ** t), 1))
         elif p == "gain":
             self._set_t2(slot, 2, round((-12.0 + 24.0 * t) * 4.0) / 4.0)
         else:
@@ -790,7 +790,7 @@ class ControlWindow(QDialog):
         for w, val in [(self.sp_eq_f, f0), (self.sp_eq_g, gain), (self.sp_eq_q, 0.707 if is_shelf else q_val)]:
             w.blockSignals(True); w.setValue(val); w.blockSignals(False)
         ap = self.eq_canvas.active_param
-        spos = int(round((math.log10(max(40.0, f0) / 40.0) / _LOG_SPAN) * 1000)) if ap == "freq" else (
+        spos = int(round((math.log10(max(60.0, f0) / 60.0) / _LOG_SPAN) * 1000)) if ap == "freq" else (
             int(round(((gain + 12.0) / 24.0) * 1000)) if ap == "gain" else int(round(((q_val - 0.10) / 9.90) * 1000)))
         self.sl_eq_fine.blockSignals(True); self.sl_eq_fine.setValue(max(0, min(1000, spos))); self.sl_eq_fine.blockSignals(False)
         self.eq_canvas.update()
