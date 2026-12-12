@@ -1,4 +1,4 @@
-# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.4.0`)
+# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.4.1`)
 
 System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for the 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1` — Cirrus Logic CS4208) on Linux.
 
@@ -18,7 +18,7 @@ Stereo App Input (Locked at 0 dBFS via monitor.channel-volumes = false)
   └─► Post-Dynamics In-DSP Master Volume → -1.5 dBFS Brickwall Limiters → CS4208 TDM
 ```
 
-### Key Features (`v0.4.0`)
+### Key Features (`v0.4.1`)
 - **Post-Dynamics In-DSP Master Volume (`monitor.channel-volumes = false`):** Keeps the pre-DSP stream locked at full-scale `0 dBFS` so compressors and harmonic exciters never starve at low volume, while native desktop volume keys/OSD scale post-dynamics output cleanly.
 - **Adaptive Loudness (`VarEQ`) & Adaptive Bass Cutoff (`115–160 Hz`):** Continuously adjusts Fletcher-Munson warmth, high-volume headroom flattening (`>80%`), and excursion cutoff frequency against system volume.
 - **4-Band Multiband Dynamics (`Normal` & `Midnight` Modes):** Phase-coherent 4-band LR4 compression (`180 Hz`, `1.15 kHz`, `6.8 kHz`) prevents bass hits from ducking vocals in `Normal` mode and levels dynamic range for late-night/spoken-word playback in `Midnight` mode.
@@ -56,7 +56,7 @@ cd macbook12-audiodsp
 - [x] **`v0.1.0` — Core Foundation:** System-wide 4-channel acoustic baseline, excursion protection, and PyQt6 system tray controller.
 - [x] **`v0.2.0` — Live Control Window:** Persistent Wayland-compatible Control Window with click-to-tick sliders and dynamic tray labels.
 - [x] **`v0.3.0–v0.3.1` — Psychoacoustic Sub-Harmonics & CoreAudio `D20` Reference:** Mono Chebyshev sub-harmonic generator (`190–330 Hz`), smoothed output limiters, and decoded macOS `D20` CoreAudio tables (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
-- [x] **`v0.4.0` — Clean-Slate 4-Channel `D20` Rewrite, In-DSP Volume & Multiband Dynamics:** Post-dynamics In-DSP Master Volume, `VarEQ` adaptive loudness & sliding HPF (`115–160 Hz`), 4-band LR4 compressor (`Normal` / `Midnight`), 4-channel array imaging, 8-band vertical ISO Equalizer, 7 profiles, and live `Advanced` telemetry.
+- [x] **`v0.4.1` — Clean-Slate 4-Channel `D20` Rewrite, In-DSP Volume & Multiband Dynamics:** Post-dynamics In-DSP Master Volume, `VarEQ` adaptive loudness & sliding HPF (`115–160 Hz`), 4-band LR4 compressor (`Normal` / `Midnight`), 4-channel array imaging, 8-band vertical ISO Equalizer, 7 profiles, and live `Advanced` telemetry.
 - [ ] **`v0.5.0` — Preset Voicing & Media Calibration:** Empirical voicing and level-matching across `Apple-Like`, `Music`, `Movie`, `Broadcast`, and `Workstation` profiles using real-world media and REW measurements.
 - [ ] **`v0.6.0` — REW Protection & THD Hardening:** Tighten excursion protections and per-driver THD ceilings across all four micro-drivers (`FL`, `RL`, `RR`, `FR`) using raw REW sweeps.
 - [ ] **`v0.7.0–v1.0.0` — Final Polish & Showcase:** Control Window screenshots, documentation polish, and `v1.0.0` public release.

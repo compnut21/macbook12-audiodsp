@@ -12,20 +12,22 @@ Physical driver order (left -> right across keyboard deck): **`FL` (Outer Left),
 
 ## 1. Signal Chain Overview (`builtin_speaker_out.dspg`)
 
+Exact verified signal topology from `AID22/DSP/Graphs/builtin_speaker_out.dspg` (plus verification status of binary `.aupreset` blocks):
+
+- **Verified from plain-text `.dspg` & IEEE-754 float headers:** Graph node order, 2ch -> 4ch `EQSplit`, `Tone1`, `Tone2`, `Tone3` per-channel bitmasks (`1=Ch0 [LT/FL]`, `2=Ch1 [RT/FR]`, `4=Ch2 [LW/RL]`, `8=Ch3 [RW/RR]`), `Comp` crossovers/thresholds/ratios, `VirtBass` frequencies, `Delay` (`0.145 ms`), `SpeakerProtect` limits.
+- **Verified stereo/spatial status (`AID22`):** Crosstalk cancellation (`box XTC` / `aufx axtc`) is commented out in `builtin_speaker_out.dspg`; `AU/aid22-aumx-3dem-appl.aupreset` (Spatial Audio mixer) is not wired into `builtin_speaker_out.dspg`; `builtin_speaker_out_general.austrip`, `_general_0.austrip`, and `_general_3.austrip` are identical (`True`).
+- **Unverified / Proprietary AudioUnit internals (do not guess):** Internal state machines of `ControlFreakLF`/`HF` (`cfrk`), `Buzz` (`buzk`), and `SpeakerProtect` (`atsp`).
+
 ```text
-App Stereo Input (L, R)
-  └─► NFP (NonFiniteProtection)
-  └─► Norm (Loudness Normalizer: -12 dB target, 3:1 leveling)
-  └─► VirtBass (Virtual Bass Harmonic Exciter: 95.03 Hz -> 179.16 Hz)
-  └─► Tone1 (Pre-Volume EQ)
-  └─► Master Volume (`mvol`) & Balance
-  └─► Tone2 (Post-Volume Loudness Contour EQ)
-  └─► VarEQ (Volume-Variable Dynamic EQ @ 6.2%, 31.2%, 56.2%, 81.2%)
-  └─► Comp (4-Band Dynamic Compressor)
-  └─► EQSplit -> 4-Channel Routing (FL, RL, RR, FR)
-        ├─► Virtual Woofer Pair Role (LF): Tone3 (Driver EQ + ~2.4 kHz LPF) -> ControlFreakLF (Dynamic Limiter) -> SpeakerProtect
-        └─► Virtual Tweeter Pair Role (HF): Tone3 (Driver EQ + ~2.1 kHz HPF) -> ControlFreakHF (Dynamic Limiter) -> SpeakerProtect
-  └─► Delay -> Ramp -> CS4208 Hardware Output (FL, RL, RR, FR)
+Stereo Input (2ch: L, R)
+  └─► NFP -> Norm -> Tone1 -> VirtBass -> Tone2 -> VarEQ
+  └─► split -> leftGain / rightGain (`mvol`, `mmut`) -> leftBalance / rightBalance -> join
+  └─► Comp (4-Band Dynamic Compressor: 180.18 Hz | 1147.32 Hz | 6794.81 Hz)
+  └─► EQSplit (2ch -> 4ch: Ch0=L, Ch1=R, Ch2=L, Ch3=R) -> Tone3 (4ch Per-Driver EQ)
+  └─► toneSplit -> Virtual 2-Way Pair Routing:
+        ├─► Virtual Woofer Pair (LW = Ch2, RW = Ch3) -> Buzz -> ControlFreakLF ──┐
+        └─► Virtual Tweeter Pair (LT = Ch0, RT = Ch1) -> Delay (0.145 ms) -> ControlFreakHF ─┴─► freakJoin
+  └─► SpeakerProtect (4ch) -> Ramp -> CS4208 Hardware Output
 ```
 
 ---
@@ -63,39 +65,40 @@ App Stereo Input (L, R)
 | 5 | Peaking (Bell) | 13351.23 | 3.244 | -2.00 |
 | 6 | Peaking (Bell) | 8320.31 | 2.647 | -1.50 |
 
-### Per-Channel Driver Corrective EQ (`Tone3`)
-| Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
-| :--- | :--- | ---: | ---: | ---: |
-| 1 | Notch / Band-Stop | 1006.58 | 671.053 | -2.66 |
-| 2 | Low-Pass | 49.68 | 19.505 | +0.00 |
-| 3 | High-Pass | 18000.00 | 11097.747 | +0.00 |
-| 4 | High-Pass | 2000.00 | 666.667 | +0.00 |
-| 5 | High-Pass | 2120.00 | 0.620 | +0.00 |
-| 6 | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
-| 7 | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
-| 8 | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
-| 9 | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
-| 10 | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
-| 11 | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
-| 12 | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
-| 13 | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
-| 14 | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
-| 15 | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
-| 17 | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
-| 18 | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
-| 19 | Low-Pass | 2360.00 | 0.450 | +0.00 |
-| 20 | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
-| 21 | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
-| 22 | Peaking (Bell) | 1750.00 | 1.850 | -13.20 |
-| 23 | Peaking (Bell) | 3450.00 | 2.829 | -8.94 |
-| 24 | Peaking (Bell) | 5450.00 | 3.592 | -4.50 |
-| 25 | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
-| 26 | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
-| 27 | Low-Pass | 2430.00 | 3.000 | +0.00 |
-| 28 | Peaking (Bell) | 4325.34 | 1.910 | -11.95 |
-| 29 | Peaking (Bell) | 10900.00 | 3.000 | -6.50 |
-| 30 | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
-| 31 | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
+### Per-Channel Driver Corrective EQ (`Tone3` — Verified `AID22` Channel Masks)
+Each slot carries an IEEE-754 channel bitmask (`1=Ch0 [LT/FL]`, `2=Ch1 [RT/FR]`, `4=Ch2 [LW/RL]`, `8=Ch3 [RW/RR]`, `15=All 4ch`). Left and right enclosures have distinct corrective bands due to asymmetric internal chassis volumes (logic board vs. battery placement):
+
+| Slot | Channel Mask | Filter Type | Frequency (Hz) | Q | Gain (dB) |
+| :--- | :--- | :--- | ---: | ---: | ---: |
+| ~~1~~ | ~~`0` (None / Disabled)~~ | ~~Notch~~ | ~~1006.58~~ | ~~671.053~~ | ~~-2.66~~ |
+| 2–4 | `15` (All 4ch — Bypassed `Q >= 19.5`) | LPF / HPF | 49.68 / 18k / 2k | 19.5–11k | +0.00 |
+| 5 | `8` (`Ch3`: RW / RR) | High-Pass | 2120.00 | 0.620 | +0.00 |
+| 6 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
+| 7 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
+| 8 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
+| 9 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
+| 10 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
+| 11 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
+| 12 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
+| 13 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
+| 14 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
+| 15 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
+| ~~16~~ | ~~`12` (`Ch2,Ch3` — Disabled)~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
+| 17 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
+| 18 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
+| 19 | `8` (`Ch3`: RW / RR) | Low-Pass | 2360.00 | 0.450 | +0.00 |
+| 20 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
+| 21 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
+| 22 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 1750.00 | 1.850 | -13.20 |
+| 23 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 3450.00 | 2.829 | -8.94 |
+| 24 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 5450.00 | 3.592 | -4.50 |
+| 25 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
+| 26 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
+| 27 | `8` (`Ch3`: RW / RR) | Low-Pass | 2430.00 | 3.000 | +0.00 |
+| 28 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 4325.34 | 1.910 | -11.95 |
+| 29 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 10900.00 | 3.000 | -6.50 |
+| 30 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
+| 31 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
 
 ### 4-Band Dynamic Compressor (`Comp`)
 - **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.814 Hz`
@@ -135,39 +138,40 @@ App Stereo Input (L, R)
 | 5 | Peaking (Bell) | 13351.23 | 3.244 | -2.00 |
 | 6 | Peaking (Bell) | 8320.31 | 2.647 | -1.50 |
 
-### Per-Channel Driver Corrective EQ (`Tone3`)
-| Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
-| :--- | :--- | ---: | ---: | ---: |
-| 1 | Notch / Band-Stop | 1006.58 | 671.053 | -2.66 |
-| 2 | Low-Pass | 49.68 | 19.505 | +0.00 |
-| 3 | High-Pass | 18000.00 | 11097.747 | +0.00 |
-| 4 | High-Pass | 2000.00 | 666.667 | +0.00 |
-| 5 | High-Pass | 2120.00 | 0.620 | +0.00 |
-| 6 | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
-| 7 | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
-| 8 | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
-| 9 | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
-| 10 | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
-| 11 | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
-| 12 | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
-| 13 | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
-| 14 | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
-| 15 | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
-| 17 | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
-| 18 | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
-| 19 | Low-Pass | 2360.00 | 0.450 | +0.00 |
-| 20 | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
-| 21 | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
-| 22 | Peaking (Bell) | 1750.00 | 1.850 | -13.20 |
-| 23 | Peaking (Bell) | 3450.00 | 2.829 | -8.94 |
-| 24 | Peaking (Bell) | 5450.00 | 3.592 | -4.50 |
-| 25 | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
-| 26 | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
-| 27 | Low-Pass | 2430.00 | 3.000 | +0.00 |
-| 28 | Peaking (Bell) | 4325.34 | 1.910 | -11.95 |
-| 29 | Peaking (Bell) | 10900.00 | 3.000 | -6.50 |
-| 30 | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
-| 31 | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
+### Per-Channel Driver Corrective EQ (`Tone3` — Verified `AID22` Channel Masks)
+Each slot carries an IEEE-754 channel bitmask (`1=Ch0 [LT/FL]`, `2=Ch1 [RT/FR]`, `4=Ch2 [LW/RL]`, `8=Ch3 [RW/RR]`, `15=All 4ch`). Left and right enclosures have distinct corrective bands due to asymmetric internal chassis volumes (logic board vs. battery placement):
+
+| Slot | Channel Mask | Filter Type | Frequency (Hz) | Q | Gain (dB) |
+| :--- | :--- | :--- | ---: | ---: | ---: |
+| ~~1~~ | ~~`0` (None / Disabled)~~ | ~~Notch~~ | ~~1006.58~~ | ~~671.053~~ | ~~-2.66~~ |
+| 2–4 | `15` (All 4ch — Bypassed `Q >= 19.5`) | LPF / HPF | 49.68 / 18k / 2k | 19.5–11k | +0.00 |
+| 5 | `8` (`Ch3`: RW / RR) | High-Pass | 2120.00 | 0.620 | +0.00 |
+| 6 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
+| 7 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
+| 8 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 355.00 | 1.039 | +2.64 |
+| 9 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 580.00 | 1.535 | -4.04 |
+| 10 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 810.00 | 2.268 | -3.02 |
+| 11 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 1000.00 | 0.620 | -10.26 |
+| 12 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 950.00 | 3.039 | -16.61 |
+| 13 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
+| 14 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
+| 15 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
+| ~~16~~ | ~~`12` (`Ch2,Ch3` — Disabled)~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
+| 17 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
+| 18 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
+| 19 | `8` (`Ch3`: RW / RR) | Low-Pass | 2360.00 | 0.450 | +0.00 |
+| 20 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 9250.00 | 2.376 | -8.12 |
+| 21 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 4297.00 | 2.836 | +8.24 |
+| 22 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 1750.00 | 1.850 | -13.20 |
+| 23 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 3450.00 | 2.829 | -8.94 |
+| 24 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 5450.00 | 3.592 | -4.50 |
+| 25 | `1` (`Ch0`: LT / FL) | Peaking (Bell) | 472.00 | 3.556 | +5.50 |
+| 26 | `8` (`Ch3`: RW / RR) | Peaking (Bell) | 730.00 | 3.421 | +3.50 |
+| 27 | `8` (`Ch3`: RW / RR) | Low-Pass | 2430.00 | 3.000 | +0.00 |
+| 28 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 4325.34 | 1.910 | -11.95 |
+| 29 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 10900.00 | 3.000 | -6.50 |
+| 30 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
+| 31 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
 
 ### 4-Band Dynamic Compressor (`Comp`)
 - **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.814 Hz`

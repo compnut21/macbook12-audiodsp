@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller — v0.4.0
-Clean-slate Apple D20-inspired 4-channel DSP (FL | RL -- RR | FR), post-dynamics
-In-DSP Master Volume, VarEQ sliding HPF, 4-band dynamics, & 5-Tab Hybrid UI.
+MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller — v0.4.1
+Apple D20 2-way active DSP (RL/RR inner LF, FL/FR outer HF + 0.145 ms delay),
+post-dynamics In-DSP Master Volume, VarEQ adaptive loudness, & 4-Tab Hybrid UI.
 """
 
 import json
@@ -15,12 +15,12 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout,
-    QLabel, QListWidget, QMenu, QPushButton, QRadioButton, QSlider, QStackedWidget,
-    QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame,
+    QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
+    QSlider, QStackedWidget, QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
 )
 
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.4.1"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
 PORT_SPEAKERS = "analog-output-speaker"
@@ -36,37 +36,32 @@ ALL_PROFILES = STATIC_PROFILES + ["User 1", "User 2"]
 
 PRESETS = {
     "Apple-Like": {
-        "vareq_enabled": True, "sliding_hpf": True, "width_enabled": True,
-        "width_db": 3.0, "center_anchor": True, "comp_enabled": True,
-        "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 45.0,
-        "subharm_pct": 35.0, "dialogue_db": 0.5, "air_db": 0.0, "iso_gains": [0.0] * 8,
+        "vareq_enabled": True, "width_enabled": False, "width_db": 3.0,
+        "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
+        "virtbass_pct": 55.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
     },
     "Music": {
-        "vareq_enabled": True, "sliding_hpf": True, "width_enabled": True,
-        "width_db": 4.5, "center_anchor": True, "comp_enabled": True,
-        "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 60.0,
-        "subharm_pct": 55.0, "dialogue_db": 0.0, "air_db": 1.0,
+        "vareq_enabled": True, "width_enabled": True, "width_db": 4.5,
+        "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": False,
+        "virtbass_pct": 70.0, "dialogue_db": 0.0, "air_db": 1.0,
         "iso_gains": [1.0, 0.5, 0.0, 0.0, 0.0, 0.5, 1.0, 0.5],
     },
     "Movie": {
-        "vareq_enabled": True, "sliding_hpf": True, "width_enabled": True,
-        "width_db": 5.5, "center_anchor": True, "comp_enabled": True,
-        "comp_mode": "Midnight", "norm_enabled": True, "virtbass_pct": 55.0,
-        "subharm_pct": 50.0, "dialogue_db": 2.5, "air_db": 0.5,
+        "vareq_enabled": True, "width_enabled": True, "width_db": 5.5,
+        "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True,
+        "virtbass_pct": 65.0, "dialogue_db": 2.0, "air_db": 0.5,
         "iso_gains": [1.5, 0.0, -0.5, 0.0, 1.0, 1.5, 0.5, 0.0],
     },
     "Broadcast": {
-        "vareq_enabled": False, "sliding_hpf": True, "width_enabled": False,
-        "width_db": 0.0, "center_anchor": True, "comp_enabled": True,
-        "comp_mode": "Midnight", "norm_enabled": True, "virtbass_pct": 0.0,
-        "subharm_pct": 0.0, "dialogue_db": 3.0, "air_db": 0.0,
+        "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
+        "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True,
+        "virtbass_pct": 0.0, "dialogue_db": 2.5, "air_db": 0.0,
         "iso_gains": [-1.5, -0.5, 0.0, 0.5, 1.5, 1.0, 0.0, -0.5],
     },
     "Workstation": {
-        "vareq_enabled": False, "sliding_hpf": False, "width_enabled": False,
-        "width_db": 0.0, "center_anchor": True, "comp_enabled": False,
-        "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 0.0,
-        "subharm_pct": 0.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
+        "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
+        "comp_enabled": False, "comp_mode": "Normal", "norm_enabled": False,
+        "virtbass_pct": 0.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
     },
 }
 
@@ -88,19 +83,19 @@ def run_cmd(cmd, check=False):
             raise
         return ""
 
-def compute_vareq(vol_pct, vareq_on, sliding_hpf):
+def compute_vareq(vol_pct, vareq_on):
     v = max(0.0, min(100.0, vol_pct)) / 100.0
-    hpf = (115.0 + 45.0 * (v ** 1.25)) if sliding_hpf else 145.0
     if not vareq_on:
-        return hpf, 0.0, 0.0
-    if v <= 0.80:
-        t = v / 0.80
-        lo_db = 8.5 * ((1.0 - t) ** 1.35) + 1.5
-        hi_db = 2.0 * (1.0 - t)
+        return 120.0, 0.0, 0.0
+    hpf = 100.0 + 60.0 * (v ** 1.25)
+    if v <= 0.812:
+        t = v / 0.812
+        lo_db = 10.0 * ((1.0 - t) ** 1.35) + 3.0
+        hi_db = 8.0 * ((1.0 - t) ** 1.4) - 5.0 * (t ** 2)
     else:
-        t = (v - 0.80) / 0.20
-        lo_db = 1.5 - 3.5 * t
-        hi_db = -2.5 * t
+        t = (v - 0.812) / 0.188
+        lo_db = 3.0 - 4.0 * t
+        hi_db = -5.0 + 2.0 * t
     return hpf, lo_db, hi_db
 
 class DspController(QObject):
@@ -115,7 +110,6 @@ class DspController(QObject):
         self.last_hpf = 145.0
         self.last_lo_db = 0.0
         self.last_hi_db = 0.0
-        self.last_wet_comp = 0.45
         self.last_side_g = 0.34
         self._lock = threading.Lock()
         self._stop_event = threading.Event()
@@ -193,32 +187,26 @@ class DspController(QObject):
         self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
-        hpf, lo_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"], self.config["sliding_hpf"])
+        hpf, lo_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
         self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
 
-        lin_vol = (max(0.0, min(100.0, vol_pct)) / 100.0) ** 1.65
+        lin_vol = ((max(0.0, min(100.0, vol_pct)) / 100.0) ** 1.65) * 4.0
         side_g = (0.85 * (max(0.0, min(7.5, self.config["width_db"])) / 7.5)) if self.config["width_enabled"] else 0.0
-        inner_g = (0.20 * side_g) if not self.config["center_anchor"] else 0.0
         self.last_side_g = side_g
 
-        # Phase 2: Normalizer, VirtBass, Sub-Harmonic, and 4-Band Dynamics + Night Leveler
         norm_wet = 0.70 if self.config["norm_enabled"] else 0.0
-        vb_lin = (max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.35
-        sub_lin = ((max(0.0, min(100.0, self.config["subharm_pct"])) / 100.0) ** 1.35) * 0.48
+        vb_lin = (max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.45
 
         comp_on = bool(self.config.get("comp_enabled", True))
         is_mid = self.config.get("comp_mode") == "Midnight"
-        self.last_wet_comp = 1.0 if comp_on else 0.0
-
-        # Apple D20 AID22 exact thresholds/ratios (Normal) vs Midnight evening leveling
         mb_specs = [
-            ("mb1_sc4", -36.0 if is_mid else -32.0, 10.0, 2.5 if is_mid else 0.0),
-            ("mb2_sc4", -36.0 if is_mid else -16.0, 7.0 if is_mid else 3.0, 6.0 if is_mid else 0.0),
-            ("mb3_sc4", -38.0 if is_mid else -16.0, 7.5 if is_mid else 2.0, 7.0 if is_mid else 0.0),
-            ("mb4_sc4", -35.0 if is_mid else -16.0, 6.0 if is_mid else 2.0, 4.5 if is_mid else 0.0),
+            ("mb1_sc4", -36.0 if is_mid else -22.46, 8.0 if is_mid else 3.4, 2.5 if is_mid else 0.0),
+            ("mb2_sc4", -36.0 if is_mid else -15.88, 7.0 if is_mid else 2.8, 6.0 if is_mid else 0.0),
+            ("mb3_sc4", -38.0 if is_mid else -15.04, 7.5 if is_mid else 1.6, 7.0 if is_mid else 0.0),
+            ("mb4_sc4", -35.0 if is_mid else -15.13, 6.0 if is_mid else 1.8, 4.5 if is_mid else 0.0),
         ]
         mb_params = " ".join(
-            f'"{n}:Threshold level (dB)" {thr:.1f} "{n}:Ratio (1:n)" {rat:.1f} "{n}:Makeup gain (dB)" {mk:.1f}'
+            f'"{n}:Threshold level (dB)" {thr:.2f} "{n}:Ratio (1:n)" {rat:.2f} "{n}:Makeup gain (dB)" {mk:.2f}'
             for n, thr, rat, mk in mb_specs
         )
         dry_g, wet_g = (0.0, 1.0) if comp_on else (1.0, 0.0)
@@ -227,8 +215,7 @@ class DspController(QObject):
             f'"norm_mix_L:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_L:Gain 2" {norm_wet:.3f}',
             f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
             f'"hp1_L:Freq" {hpf:.2f} "hp2_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f} "hp2_R:Freq" {hpf:.2f}',
-            f'"low_add_L:Gain 2" {vb_lin:.4f} "low_add_L:Gain 3" {sub_lin:.4f}',
-            f'"low_add_R:Gain 2" {vb_lin:.4f} "low_add_R:Gain 3" {sub_lin:.4f}',
+            f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
             f'"vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
             f'"vareq_hi_L:Gain" {hi_db + self.config["air_db"]:.3f} "vareq_hi_R:Gain" {hi_db + self.config["air_db"]:.3f}',
             f'"voice_L:Gain" {self.config["dialogue_db"]:.3f} "voice_R:Gain" {self.config["dialogue_db"]:.3f}',
@@ -236,7 +223,6 @@ class DspController(QObject):
             f'"comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
             mb_params,
             f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
-            f'"sum_RL:Gain 2" {inner_g:.4f} "sum_RR:Gain 2" {-inner_g:.4f}',
             f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
             f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
         ]
@@ -262,7 +248,7 @@ class DspController(QObject):
         client_str = "\n".join(clients) if clients else "  • Idle (No active client streams)"
         hw_sink, port = self.get_hw_sink_and_port()
         jack = "Speakers (CS4208 4-Ch TDM)" if port == PORT_SPEAKERS else "Analog Headphones (Bypassed)"
-        lin_v = (self.last_vol / 100.0) ** 1.65
+        lin_v = ((self.last_vol / 100.0) ** 1.65) * 4.0
         return {
             "path": (
                 f"Active Client Streams:\n{client_str}\n\n"
@@ -272,17 +258,16 @@ class DspController(QObject):
             ),
             "dsp": (
                 f"Active Profile:       {self.config['active_profile']}\n"
-                f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Scalar: {lin_v:.3f}x)\n"
-                f"Excursion HPF Cutoff: {self.last_hpf:.1f} Hz  (24 dB/oct Damped)\n"
-                f"VarEQ Contour:        Low {self.last_lo_db:+.2f} dB @ 155 Hz  |  High {self.last_hi_db:+.2f} dB @ 7.5 kHz\n"
-                f"4-Band Dynamics Wet:  {self.last_wet_comp * 100:.0f}%  (180 / 1150 / 6800 Hz LR4)\n"
-                f"4-Ch Outer Stage Mix: ±{self.last_side_g:.3f}  (800 Hz – 9 kHz Side)"
+                f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Gain: {lin_v:.2f}x / +12 dB Trim)\n"
+                f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
+                f"2-Way Active Split:   RL/RR Woofer (<2.4 kHz) | FL/FR Tweeter (>2.1 kHz, 0.145 ms)\n"
+                f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}"
             ),
             "hw": (
-                f"Codec & Topology:     Cirrus Logic CS4208 • FL | RL — RR | FR\n"
+                f"Codec & Topology:     Cirrus Logic CS4208 • FL (HF) | RL (LF) — RR (LF) | FR (HF)\n"
                 f"Active Output Port:   {jack}\n"
                 f"Hardware Sink Lock:   100% (0 dBFS Unity Gain)\n"
-                f"Limiter Protection:   -1.5 dBFS Brickwall • 0.24s Release"
+                f"Driver Protection:    -1.5 dBFS Brickwall Limiters • 0.24s Release"
             ),
         }
 
@@ -398,13 +383,10 @@ class ControlWindow(QDialog):
 
         self.tabs = QTabWidget()
 
-        # Tab 1: General (Loudness, 4-Band Dynamics, & 4-Channel Imaging)
         t1 = QWidget(); c1 = QHBoxLayout(t1); c1.setContentsMargins(12, 12, 12, 12); c1.setSpacing(18)
-        l1 = QVBoxLayout(); l1.setSpacing(10); l1.addWidget(_hdr("Loudness & 4-Band Dynamics"))
+        l1 = QVBoxLayout(); l1.setSpacing(10); l1.addWidget(_hdr("Loudness & Multiband Dynamics"))
         self.cb_vareq = QCheckBox("Adaptive Loudness")
         self.cb_vareq.toggled.connect(lambda c: self._set("vareq_enabled", c))
-        self.cb_hpf = QCheckBox("Adaptive Bass Cutoff")
-        self.cb_hpf.toggled.connect(lambda c: self._set("sliding_hpf", c))
         row_mb = QHBoxLayout(); row_mb.setSpacing(10)
         self.cb_comp = QCheckBox("Multiband Dynamics")
         self.cb_comp.toggled.connect(lambda c: self._set("comp_enabled", c))
@@ -418,21 +400,20 @@ class ControlWindow(QDialog):
         row_mb.addWidget(self.rb_norm); row_mb.addWidget(self.rb_mid)
         self.cb_norm = QCheckBox("Loudness Normalizer (RMS)")
         self.cb_norm.toggled.connect(lambda c: self._set("norm_enabled", c))
-        l1.addWidget(self.cb_vareq); l1.addWidget(self.cb_hpf); l1.addLayout(row_mb); l1.addWidget(self.cb_norm); l1.addStretch()
+        l1.addWidget(self.cb_vareq); l1.addLayout(row_mb); l1.addWidget(self.cb_norm); l1.addStretch()
 
-        r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Array Imaging (FL | RL — RR | FR)"))
+        r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Active Array"))
         self.cb_width, self.sl_width = self._slider(r1, "Outer Stage Width", 0, 75, 0.1, "width_db", "width_enabled")
-        self.cb_anchor = QCheckBox("Inner Pair Center Anchor (RL / RR)")
-        self.cb_anchor.toggled.connect(lambda c: self._set("center_anchor", c))
-        r1.addWidget(self.cb_anchor); r1.addStretch()
+        lbl_arr = QLabel("Virtual 2-Way Split: Inner RL/RR (<2.4 kHz) • Outer FL/FR (>2.1 kHz)")
+        lbl_arr.setStyleSheet("color: palette(mid); font-size: 11px;")
+        lbl_arr.setWordWrap(True)
+        r1.addWidget(lbl_arr); r1.addStretch()
         c1.addLayout(l1, 1); c1.addWidget(_vline()); c1.addLayout(r1, 1)
         self.tabs.addTab(t1, "General")
 
-        # Tab 2: Bass & Treble
         t3 = QWidget(); c3 = QHBoxLayout(t3); c3.setContentsMargins(12, 12, 12, 12); c3.setSpacing(18)
-        l3 = QVBoxLayout(); l3.setSpacing(12); l3.addWidget(_hdr("Psychoacoustic Low-End"))
+        l3 = QVBoxLayout(); l3.setSpacing(12); l3.addWidget(_hdr("Harmonic Low-End"))
         self.lbl_vb, self.sl_vb = self._slider(l3, "Virtual Bass Exciter", 0, 100, 1.0, "virtbass_pct")
-        self.lbl_sub, self.sl_sub = self._slider(l3, "Sub-Harmonic Synthesis", 0, 100, 1.0, "subharm_pct")
         l3.addStretch()
         r3 = QVBoxLayout(); r3.setSpacing(12); r3.addWidget(_hdr("Dialogue & Air"))
         self.lbl_dial, self.sl_dial = self._slider(r3, "Vocal / Dialogue Clarity", 0, 60, 0.1, "dialogue_db")
@@ -441,7 +422,6 @@ class ControlWindow(QDialog):
         c3.addLayout(l3, 1); c3.addWidget(_vline()); c3.addLayout(r3, 1)
         self.tabs.addTab(t3, "Effects")
 
-        # Tab 3: Traditional Vertical 8-Band Graphic Equalizer + Utility Side Panel
         t4 = QWidget(); h4 = QHBoxLayout(t4); h4.setContentsMargins(12, 12, 12, 12); h4.setSpacing(16)
         cols4 = QHBoxLayout(); cols4.setSpacing(6)
         self.iso_val_lbls, self.iso_sls = [], []
@@ -469,7 +449,6 @@ class ControlWindow(QDialog):
         h4.addLayout(cols4, 3); h4.addWidget(_vline()); h4.addLayout(side4, 1)
         self.tabs.addTab(t4, "Equalizer")
 
-        # Tab 5: Advanced (Live 1-Second Telemetry Inspector — active only while open)
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
         nav = QListWidget(); nav.setFixedWidth(155)
         nav.addItems(["Signal Path & Rates", "Live DSP State", "Hardware & Driver", "About"])
@@ -481,12 +460,12 @@ class ControlWindow(QDialog):
             f"MacBook 12 Audio DSP v{APP_VERSION}\n\n"
             "System-wide PipeWire 4-channel speaker DSP engineered for the 12-inch Retina\n"
             "MacBook (MacBook8,1 / MacBook9,1 / MacBook10,1 — Cirrus Logic CS4208).\n"
-            "Combines macOS CoreAudio D20 architecture with empirical REW measurements."
+            "Implements Apple CoreAudio 2-way active driver roles & dynamic loudness."
         )
         for title, w in [
             ("Active Client Chain & Sample Formats", self.lbl_path),
             ("Real-Time DSP Engine Parameters", self.lbl_dsp),
-            ("Hardware Codec & Output Protection", self.lbl_hw),
+            ("Hardware Codec & Driver Protection", self.lbl_hw),
             ("Project Information", lbl_about),
         ]:
             pg = QWidget(); pl = QVBoxLayout(pg); pl.addWidget(_hdr(title)); pl.addWidget(w); pl.addStretch(); st.addWidget(pg)
@@ -561,8 +540,7 @@ class ControlWindow(QDialog):
 
         comp_on = bool(c.get("comp_enabled", True))
         is_mid = c.get("comp_mode") == "Midnight"
-        for w, val in [(self.cb_vareq, c["vareq_enabled"]), (self.cb_hpf, c["sliding_hpf"]),
-                       (self.cb_width, c["width_enabled"]), (self.cb_anchor, c["center_anchor"]),
+        for w, val in [(self.cb_vareq, c["vareq_enabled"]), (self.cb_width, c["width_enabled"]),
                        (self.cb_comp, comp_on), (self.cb_norm, c["norm_enabled"])]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
 
@@ -570,15 +548,14 @@ class ControlWindow(QDialog):
         self.rb_norm.setChecked(not is_mid); self.rb_mid.setChecked(is_mid)
         self.rb_norm.setEnabled(comp_on); self.rb_mid.setEnabled(comp_on)
         self.rb_norm.blockSignals(False); self.rb_mid.blockSignals(False)
+
         self.cb_width.setText(f"Outer Stage Width (+{c['width_db']:.1f} dB)")
         self.lbl_vb.setText(f"Virtual Bass Exciter ({c['virtbass_pct']:.0f}%)")
-        self.lbl_sub.setText(f"Sub-Harmonic Synthesis ({c['subharm_pct']:.0f}%)")
         self.lbl_dial.setText(f"Vocal / Dialogue Clarity ({c['dialogue_db']:+.1f} dB)")
         self.lbl_air.setText(f"High-Frequency Air ({c['air_db']:+.1f} dB)")
 
         for sl, val in [(self.sl_width, int(round(c["width_db"] * 10))),
                         (self.sl_vb, int(round(c["virtbass_pct"]))),
-                        (self.sl_sub, int(round(c["subharm_pct"]))),
                         (self.sl_dial, int(round(c["dialogue_db"] * 10))),
                         (self.sl_air, int(round(c["air_db"] * 10)))]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
@@ -631,7 +608,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.menu.addSeparator()
         self.act_vareq = QAction("Adaptive Loudness"); self.act_vareq.setCheckable(True)
         self.act_vareq.triggered.connect(lambda c: self._tog("vareq_enabled", c))
-        self.act_width = QAction("4-Ch Outer Stage Width"); self.act_width.setCheckable(True)
+        self.act_width = QAction("Outer Stage Width"); self.act_width.setCheckable(True)
         self.act_width.triggered.connect(lambda c: self._tog("width_enabled", c))
         self.menu.addAction(self.act_vareq); self.menu.addAction(self.act_width)
 
