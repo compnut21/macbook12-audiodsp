@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller — v0.3.0
+# MacBook10,1 (12-inch Retina) Audio DSP Installer & Uninstaller
 # ==============================================================================
 # ARCHITECTURE:
 #   - Global PipeWire DSP & Clock configs (`config/*.conf`) are installed
@@ -62,7 +62,7 @@ check_deps() {
   fi
 
   # `-L` is required so `find` follows `/usr/lib64` symlinks on Fedora/Ultramarine
-  for so in fast_lookahead_limiter_1913.so sc4m_1916.so harmonic_gen_1220.so; do
+  for so in fast_lookahead_limiter_1913.so sc4_1882.so sc4m_1916.so sc3_1427.so harmonic_gen_1220.so; do
     if ! find -L /usr/lib /usr/lib64 /usr/local/lib -maxdepth 3 -name "$so" 2>/dev/null | grep -q .; then
       echo "Error: Required SWH LADSPA plugin ($so) not found."
     echo "  Fedora/Ultramarine: sudo dnf install ladspa-swh-plugins"
@@ -156,12 +156,11 @@ install_dsp() {
 
 unconfigure_kde_volume_step() {
   if [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && command -v kwriteconfig6 >/dev/null 2>&1; then
-    echo "[*] Setting KDE Plasma volume step to 6.25% (16 ticks, matching macOS HUD)..."
-    kwriteconfig6 --file plasmarc --group General --key VolumeStep 6.25 2>/dev/null || true
+    kwriteconfig6 --file plasmarc --group General --key VolumeStep --delete 2>/dev/null || true
   fi
 }
 
-install_dsp() {
+uninstall_dsp() {
   echo "[*] Stopping and disabling userspace tray service..."
   systemctl --user disable --now macbook12-dsp.service 2>/dev/null || true
 
@@ -174,6 +173,7 @@ install_dsp() {
         "$SYSTEMD_DIR/macbook12-dsp.service" \
         "$HOME/.local/state/wireplumber/default-nodes"
   rm -rf "$HOME/.local/share/macbook12-dsp"
+  unconfigure_kde_volume_step
 
   systemctl --user daemon-reload
   echo "[*] Restarting PipeWire and WirePlumber..."
