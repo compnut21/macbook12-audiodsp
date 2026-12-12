@@ -2,7 +2,7 @@
 
 Complete DSP architecture and decoded filter parameters extracted from macOS Ventura (`/System/Library/Audio/Tunings/`), covering the 4-channel Cirrus Logic `CS4208` speaker array and dual-microphone capture path.
 
-> **Provenance & Verification:** All signal graphs, filter coefficients, channel bitmasks, and protection thresholds in this reference were decoded directly from Apple's plain-text `.dspg` graphs and IEEE-754 binary `.austrip` / `.plist` presets (covering `MacBook8,1`, `MacBook9,1`, and `MacBook10,1`), cross-checked against `CS4208` HDA widget pin configurations. All three 12-inch Retina MacBook speaker tuning archives share identical filter parameters.
+> **Provenance & Model Identifiers:** All signal graphs, filter coefficients, channel bitmasks, and protection thresholds in this reference were decoded directly from macOS Ventura's `/System/Library/Audio/Tunings/` plain-text `.dspg` graphs and IEEE-754 binary `.austrip` / `.plist` presets, cross-checked against `CS4208` HDA widget pin configurations. Internally, Apple refers to the 12-inch Retina MacBook audio platform as **`D20`**, organized into tuning directories **`AID5`** (`MacBook8,1`), **`AID22`** (`MacBook9,1` / `MacBook10,1`), and **`AID23`** (`MacBook10,1` variant)—all three share identical speaker filter parameters.
 
 ---
 
@@ -31,7 +31,7 @@ Stereo Input (2ch: L, R)
 
 ### Graph & AudioUnit Notes
 - **Stereo / Spatial Processing:** Crosstalk cancellation (`box XTC` / `aufx axtc`) is commented out in `builtin_speaker_out.dspg`, and `AU/aid22-aumx-3dem-appl.aupreset` (Spatial Audio mixer) is not wired into the speaker graph. `builtin_speaker_out_general.austrip`, `_general_0.austrip`, and `_general_3.austrip` are byte-for-byte identical.
-- **`ControlFreakLF` vs. `ControlFreakHF` (`cfrk`):** Both 1,748-byte presets are identical except for two dynamic envelope parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`); neither contains static biquad EQ tables.
+- **`ControlFreakLF` & `ControlFreakHF` (`cfrk`):** Per-pair dynamic band-energy controllers (`LF` on `RL/RR`, `HF` on `FL/FR`). Both 1,748-byte presets share identical dynamic detector/limiter curves (`w[12]=10.0`, `w[14]=20.0`, `w[16]=0.50`, `w[20]=100.0`, `w[22]=1500.0`, `w[24]=8000.0`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
 - **`Norm` (`ldnm`):** Target `-12.0 dB`, Ratio `3.0:1`, Attack `5.56 ms`, Release `100.0 ms`, Max Gain `10.0 dB`, Detector HPF `55.0 Hz`, Floor `-20.0 dB`.
 
 ---
@@ -79,7 +79,7 @@ Each slot carries an IEEE-754 channel bitmask (`1 = Ch0 [LT / FL]`, `2 = Ch1 [RT
 | Slot | Channel Mask | Filter Type | Frequency (Hz) | Q | Gain (dB) |
 | :--- | :--- | :--- | ---: | ---: | ---: |
 | ~~1~~ | ~~`0` (None / Disabled)~~ | ~~Notch~~ | ~~1006.58~~ | ~~671.053~~ | ~~-2.66~~ |
-| 2–4 | `15` (All 4ch — Bypassed `Q >= 19.5`) | LPF / HPF | 49.68 / 18k / 2k | 19.5–11k | +0.00 |
+| ~~2–4~~ | ~~`15` (All 4ch — Bypassed `Q >= 19.5`)~~ | ~~LPF / HPF~~ | ~~49.68 / 18k / 2k~~ | ~~19.5–11k~~ | ~~+0.00~~ |
 | 5 | `8` (`Ch3`: RW / RR) | High-Pass | 2120.00 | 0.620 | +0.00 |
 | 6 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 375.00 | 2.848 | +7.33 |
 | 7 | `4` (`Ch2`: LW / RL) | Peaking (Bell) | 714.00 | 2.500 | +7.25 |
