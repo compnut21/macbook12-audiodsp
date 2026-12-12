@@ -164,6 +164,7 @@ class DspController(QObject):
         self.mic_node_id = None
         self._last_mic_param_str = ""
         self.mode = "unknown"
+        self.headset_mic = False
         self.last_vol = 65.0
         self.last_hpf = 60.3
         self.last_lo_db = 2.92
@@ -233,6 +234,16 @@ class DspController(QObject):
 
     def find_filter_node_id(self):
         return self.find_node_id_by_name(DSP_SINK_NAME)
+
+    def get_hw_source_port(self):
+        out = run_cmd(["pactl", "list", "sources"])
+        in_hw = False
+        for line in out.splitlines():
+            if line.startswith("\tName: "):
+                in_hw = (line.split(":", 1)[1].strip() == HW_SOURCE_NAME)
+            elif in_hw and "Active Port:" in line:
+                return line.split(":", 1)[1].strip()
+        return "analog-input-internal-mic"
 
     def get_hw_sink_and_port(self):
         out = run_cmd(["pactl", "list", "sinks"])
@@ -321,7 +332,8 @@ class DspController(QObject):
             self.mic_node_id = self.find_node_id_by_name(DSP_MIC_NODE)
         if not self.mic_node_id:
             return
-        bm = self.config.get("mic_beam_mode", "Cardioid")
+        self.headset_mic = (self.get_hw_source_port() == "analog-input-mic")
+        bm = "Omni" if self.headset_mic else self.config.get("mic_beam_mode", "Cardioid")
         g1, g2, prox = (1.0, -1.0, 12.0) if bm == "Cardioid" else ((1.0, -0.63, 9.5) if bm == "Supercardioid" else (0.5, 0.5, 0.0))
         hpf = 80.0 if self.config.get("mic_hpf_enabled", True) else 20.0
         tm_lo = bool(self.config.get("mic_tm_lo_en", self.config.get("mic_tonemeister", True)))
@@ -357,6 +369,7 @@ class DspController(QObject):
             self._last_mic_param_str = ""
 
     def sync_mic(self, force_routing=False):
+        self.headset_mic = (self.get_hw_source_port() == "analog-input-mic")
         def_src = run_cmd(["pactl", "get-default-source"])
         if not self.config.get("mic_enabled", True):
             if def_src == DSP_SOURCE_NAME:
@@ -397,7 +410,7 @@ class DspController(QObject):
                 f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
                 f"Active 2-Way Split:   2250 Hz LR2 (RL/RR Woofers < 2.25 kHz | FL/FR Tweeters > 2.25 kHz)\n"
                 f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}\n"
-                f"Mic Capture DSP:      {'Active' if self.config.get('mic_enabled', True) else 'Bypassed'} • {self.config.get('mic_beam_mode', 'Cardioid')} • AGC {'On' if self.config.get('mic_lvl_enabled', False) else 'Off'} • Limiter {'On' if self.config.get('mic_lim_enabled', False) else 'Off'}"
+                f"Mic Capture DSP:      {'Active' if self.config.get('mic_enabled', True) else 'Bypassed'} • {'Headset Mic (Beamformer Bypassed)' if self.headset_mic else self.config.get('mic_beam_mode', 'Cardioid')} • AGC {'On' if self.config.get('mic_lvl_enabled', False) else 'Off'} • Limiter {'On' if self.config.get('mic_lim_enabled', False) else 'Off'}"
             ),
             "hw": (
                 f"Codec & Topology:     Cirrus Logic CS4208 • FL (HF) | RL (LF) — RR (LF) | FR (HF)\n"
@@ -1111,7 +1124,10 @@ class ControlWindow(QDialog):
         for w in (self.lbl_mpk_thr, self.sl_mpk_thr): w.setEnabled(lim_en)
         for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mlvl, agc_en), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, lim_en), (self.cb_msib, c.get("mic_sib_sc", True))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
-        self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
+        hs = bool(self.ctrl.headset_mic)
+        self.cb_beam.setEnabled(not hs)
+        self.cb_beam.setToolTip("Disabled: 3.5 mm headset mic is mono (beamformer auto-bypassed)" if hs else "Select dual-mic array polar pickup pattern")
+        self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText("Omni" if hs else c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
         self.lbl_mlvl_thr.setText(f"AGC Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
         self.lbl_mpk_thr.setText(f"Limiter Ceiling ({c.get('mic_pk_thr', -12.0):.0f} dB)")
         self.lbl_mpre.setText(f"Pre-Gain (+{c.get('mic_pre_db', 0.0):.1f} dB)")
