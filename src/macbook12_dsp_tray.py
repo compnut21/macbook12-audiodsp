@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
@@ -849,10 +849,8 @@ class MacBookDspTray(QSystemTrayIcon):
         self.win.sync_widgets(); self.win.show(); self.win.raise_(); self.win.activateWindow()
 
     def on_click(self, reason):
-        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
             self.open_win()
-        elif reason == QSystemTrayIcon.ActivationReason.Trigger:
-            self.menu.popup(QCursor.pos())
 
     def sync_ui(self):
         c = self.ctrl.config
