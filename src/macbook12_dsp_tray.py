@@ -25,7 +25,7 @@ from PyQt6.QtWidgets import (
 # ==============================================================================
 # 1. Constants, Hardware Identifiers & Sound Profiles
 # ==============================================================================
-APP_VERSION = "0.6.0-dev"
+APP_VERSION = "0.6.0"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 DSP_MIC_NODE = "effect_input.macbook12_mic"
 DSP_SOURCE_NAME = "effect_output.macbook12_mic"

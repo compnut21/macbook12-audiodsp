@@ -7,6 +7,12 @@ System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for 
   <br>
   <em>Real-time 60 FPS REW-style 8-band parametric EQ &amp; dynamic 4-anchor <code>VarEQ</code> equal-loudness curve sweeping across all 16 macOS volume steps.</em>
 </p>
+<p align="center">
+  <img src="assets/mic-live-demo.gif" alt="MacBook 12 Microphone DSP & Broadcast Channel Strip" width="700">
+  <br>
+  <em>Dual-mic differential beamformer, Apple ToneMeister EQ, and 60 FPS ITU-R LUFS Studio Channel Strip.</em>
+</p>
+
 
 ## What It Does
 - **Authentic Mac-Like Sound on Linux:** Reconstructs Apple's 4-speaker acoustic tuning so music, movies, and calls sound full, warm, and clear instead of thin or boxy.
@@ -81,7 +87,8 @@ cd macbook12-audiodsp
 - [x] **`v0.1.0` – `v0.3.1` — Foundation, Live UI & CoreAudio Decoding:** System-wide 4-channel PipeWire baseline, Wayland PyQt6 tray controller, automatic headphone bypass, and complete macOS CoreAudio (`D20`) table extraction (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
 - [x] **`v0.4.0` – `v0.4.1-dev` — Verified Active 2-Way DSP, Post-Dynamics Volume & 4-Tab UI:** Post-dynamics In-DSP Master Volume (`monitor.channel-volumes = false`), 4-anchor `VarEQ` frequency/gain interpolation (`55–90 Hz` HPF + low/high shelves), `Tone2` + per-driver `Tone3` EQs, `2250 Hz` LR4 active 2-way crossover, 4-band LR4 compressor (`Normal` / `Midnight`), 7 profiles, and live telemetry.
 - [x] **`v0.5.0` — Complete Apple `D20` Baseline, Dynamic Guards & Clean Architecture:** 1:1 `AID22` `Norm` (55 Hz sidechain), 4-anchor `VarEQ`, `Tone2`/`Tone3`, 4-band `Comp`, `2250 Hz` LR2 active 2-way crossover, `Buzz` (22.4 ms LF) & `ControlFreakHF` (29 ms HF) guards, KDE 16-tick (`6.25%`) volume step, and finalized CoreAudio reference docs.
-- [ ] **Future Plans (Pre-`v1.0.0`):** Dual-microphone array PipeWire capture DSP (`80 Hz` HPF + `ToneMeister` EQ + spectral noise suppression), REW sweep verification, custom icon assets, and Control Window screenshots / tab-preview GIF.
+- [x] **`v0.6.0` — Dual-Mic Differential Beamformer, `ToneMeister` EQ & Studio Channel Strip:** 13.5 mm endfire beamformer (`Cardioid` / `Supercardioid` / `Omni`), `80 Hz` HPF + `ToneMeister` EQ, 3-band `LR4` vocal compressor with plosive/sibilance sidechains, and 60 FPS ITU-R `LUFS` broadcast meter.
+- [ ] **Future Plans (Pre-`v1.0.0`):** REW sweep verification and final `v1.0.0` documentation polish.
 - [ ] **`v1.0.0` — Public-Ready Goalpost:** Feature-complete speaker + microphone DSP suite, polished documentation, and first stable `v1.0.0` public release.
 
 ---
