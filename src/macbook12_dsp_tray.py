@@ -76,11 +76,14 @@ DEFAULT_CONFIG = {
     "dsp_enabled": True,
     "mic_enabled": True,
     "mic_beam_mode": "Cardioid",
-    "mic_hpf_hz": 80.0,
+    "mic_hpf_enabled": True,
     "mic_tonemeister": True,
-    "mic_presence_db": 0.0,
-    "mic_deess_db": 0.0,
-    "mic_comp_enabled": False,
+    "mic_eq_lo": 0.0,
+    "mic_eq_mid": 0.0,
+    "mic_eq_hi": 0.0,
+    "mic_lvl_enabled": False,
+    "mic_lim_enabled": False,
+    "mic_drive_pct": 40.0,
     "mic_gain_db": 0.0,
     "active_profile": "Apple-Like",
     **PRESETS["Apple-Like"],
@@ -310,19 +313,25 @@ class DspController(QObject):
             return
         bm = self.config.get("mic_beam_mode", "Cardioid")
         g1, g2, prox = (1.0, -1.0, 12.0) if bm == "Cardioid" else ((1.0, -0.63, 9.5) if bm == "Supercardioid" else (0.5, 0.5, 0.0))
-        hpf = float(self.config.get("mic_hpf_hz", 80.0))
+        hpf = 80.0 if self.config.get("mic_hpf_enabled", True) else 20.0
         tm_on = bool(self.config.get("mic_tonemeister", True))
-        pres = float(self.config.get("mic_presence_db", 0.0))
-        deess = -abs(float(self.config.get("mic_deess_db", 0.0)))
-        comp_on = bool(self.config.get("mic_comp_enabled", False))
-        out_lin = 10.0 ** (float(self.config.get("mic_gain_db", 0.0)) / 20.0)
+        elo = float(self.config.get("mic_eq_lo", 0.0))
+        emid = float(self.config.get("mic_eq_mid", 0.0))
+        ehi = float(self.config.get("mic_eq_hi", 0.0))
+        lvl_on = bool(self.config.get("mic_lvl_enabled", False))
+        lim_on = bool(self.config.get("mic_lim_enabled", False))
+        drv = max(0.0, min(100.0, float(self.config.get("mic_drive_pct", 40.0)))) / 100.0
+        lvl_thr = -14.0 - 10.0 * drv
+        pk_thr = -8.0 - 8.0 * drv
+        out_lin = 10.0 ** (max(0.0, float(self.config.get("mic_gain_db", 0.0))) / 20.0)
         p_str = (
             f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} '
-            f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} '
-            f'"mic_prox:Gain" {prox:.2f} '
+            f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
             f'"mic_tm_lo:Gain" {3.0 if tm_on else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_on else 0.0:.2f} '
-            f'"mic_pres:Gain" {pres:.2f} "mic_deess:Gain" {deess:.2f} '
-            f'"mic_cmix:Gain 1" {0.0 if comp_on else 1.0:.1f} "mic_cmix:Gain 2" {1.0 if comp_on else 0.0:.1f} '
+            f'"mic_eq_lo:Gain" {elo:.2f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_hi:Gain" {ehi:.2f} '
+            f'"mic_lvl:Threshold level (dB)" {lvl_thr:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
+            f'"mic_lmix:Gain 1" {0.0 if lvl_on else 1.0:.1f} "mic_lmix:Gain 2" {1.0 if lvl_on else 0.0:.1f} '
+            f'"mic_pmix:Gain 1" {0.0 if lim_on else 1.0:.1f} "mic_pmix:Gain 2" {1.0 if lim_on else 0.0:.1f} '
             f'"mic_gain:Gain 1" {out_lin:.4f}'
         )
         if p_str == self._last_mic_param_str:
@@ -580,6 +589,41 @@ class EqCanvas(QWidget):
             p.setBrush(QColor(EQ_COLORS[di])); p.setPen(QPen(QColor("#ffffff" if di == self.sel_disp else "#111318"), 2)); p.drawEllipse(QPointF(x, y), r, r)
             p.setPen(QColor("#111318")); p.setFont(QFont("Sans", 7, QFont.Weight.Bold)); p.drawText(int(x - r), int(y - r), r * 2, r * 2, Qt.AlignmentFlag.AlignCenter, str(di + 1))
 
+class MicCanvas(QWidget):
+    def __init__(self, ctrl):
+        super().__init__()
+        self.ctrl = ctrl
+        self.setFixedHeight(96)
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        l, t, w, h = 34, 8, self.width() - 42, self.height() - 22
+        p.fillRect(self.rect(), QColor("#111318")); p.fillRect(l, t, w, h, QColor("#171a21")); p.setFont(QFont("Sans", 7))
+        for f in (60, 150, 400, 1000, 3500, 8000, 20000):
+            x = int(l + w * (math.log10(f / 60.0) / _LOG_SPAN))
+            p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
+            p.setPen(QColor("#8b95a5")); p.drawText(x - 14, t + h + 11, 28, 12, Qt.AlignmentFlag.AlignCenter, f"{f//1000}k" if f >= 1000 else str(f))
+        for db in (-12, 0, 12):
+            y = int(t + h * (0.5 - db / 36.0))
+            p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.2 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
+            p.setPen(QColor("#8b95a5")); p.drawText(2, y - 6, 28, 12, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+        c = self.ctrl.config
+        hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
+        tm = bool(c.get("mic_tonemeister", True))
+        elo, emid, ehi = float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_hi", 0.0))
+        path = QPainterPath()
+        for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+            db = (
+                _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0)
+                + (_bq_db_trig("ls", c1, s1, c2, s2, 110.0, 0.707, 3.0) + _bq_db_trig("pk", c1, s1, c2, s2, 18500.0, 1.410, -22.0) if tm else 0.0)
+                + _bq_db_trig("ls", c1, s1, c2, s2, 160.0, 0.707, elo)
+                + _bq_db_trig("pk", c1, s1, c2, s2, 3500.0, 1.400, emid)
+                + _bq_db_trig("hs", c1, s1, c2, s2, 6800.0, 0.707, ehi)
+            )
+            pt_xy = QPointF(l + w * u, t + h * (0.5 - max(-18.0, min(18.0, db)) / 36.0))
+            path.moveTo(pt_xy) if j == 0 else path.lineTo(pt_xy)
+        p.setPen(QPen(QColor("#38bdf8"), 2.0)); p.drawPath(path)
+
 class ControlWindow(QDialog):
     def __init__(self, ctrl, on_sync):
         super().__init__()
@@ -678,30 +722,46 @@ class ControlWindow(QDialog):
         self.tabs.addTab(t4, "Equalizer")
 
         t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 12, 12, 12); cm.setSpacing(18)
-        lm = QVBoxLayout(); lm.setSpacing(10); lm.addWidget(_hdr("Dual-Mic Array & Apple ToneMeister"))
+        lm = QVBoxLayout(); lm.setSpacing(10); lm.addWidget(_hdr("Apple Capture Chain"))
         self.cb_mic_en = QCheckBox("Mic DSP / Auto-Routing")
         self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
-        row_bm = QHBoxLayout(); row_bm.setSpacing(8)
-        row_bm.addWidget(QLabel("Beamforming:"))
+        row_bm = QHBoxLayout(); row_bm.setSpacing(8); row_bm.addWidget(QLabel("Beamforming:"))
         self.cb_beam = QComboBox(); self.cb_beam.addItems(["Cardioid", "Supercardioid", "Omni"])
         self.cb_beam.currentTextChanged.connect(lambda s: self._set("mic_beam_mode", s))
         row_bm.addWidget(self.cb_beam, 1)
-        self.cb_tm = QCheckBox("Apple ToneMeister EQ (110 Hz / 18.5 kHz)")
+        self.cb_mhpf = QCheckBox("High-Pass Filter (80 Hz, 12 dB/oct)")
+        self.cb_mhpf.toggled.connect(lambda c: self._set("mic_hpf_enabled", c))
+        self.cb_tm = QCheckBox("ToneMeister EQ")
         self.cb_tm.toggled.connect(lambda c: self._set("mic_tonemeister", c))
-        self.cb_mcomp = QCheckBox("Voice Leveler / Compressor (2.5:1)")
-        self.cb_mcomp.toggled.connect(lambda c: self._set("mic_comp_enabled", c))
-        self.lbl_mhpf, self.sl_mhpf = self._slider(lm, "dcBlocker High-Pass", 40, 160, 1.0, "mic_hpf_hz")
-        lm.insertWidget(0, self.cb_mic_en); lm.insertLayout(1, row_bm); lm.insertWidget(2, self.cb_tm); lm.insertWidget(3, self.cb_mcomp)
-        lm.addStretch()
+        b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
+        lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm); lm.addStretch(); lm.addWidget(b_mrst)
 
-        rm = QVBoxLayout(); rm.setSpacing(10); rm.addWidget(_hdr("Vocal Shaping & Output Gain"))
-        self.lbl_mpres, self.sl_mpres = self._slider(rm, "Vocal Presence (3.5 kHz)", -60, 60, 0.1, "mic_presence_db")
-        self.lbl_mdeess, self.sl_mdeess = self._slider(rm, "De-Esser Cut (6.8 kHz)", 0, 90, 0.1, "mic_deess_db")
-        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Mic Output Trim", -120, 180, 0.1, "mic_gain_db")
-        b_mrst = QPushButton("Reset Mic to Apple Default")
-        b_mrst.clicked.connect(self._reset_mic)
-        rm.addWidget(b_mrst); rm.addStretch()
-        cm.addLayout(lm, 1); cm.addWidget(_vline()); cm.addLayout(rm, 1)
+        rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
+        self.mic_canvas = MicCanvas(self.ctrl); rm.addWidget(self.mic_canvas)
+        strip = QHBoxLayout(); strip.setSpacing(14)
+
+        faders = QHBoxLayout(); faders.setSpacing(10)
+        self.mic_eq_lbls, self.mic_eq_sls = {}, {}
+        for key, title in (("mic_eq_lo", "Low"), ("mic_eq_mid", "Mid"), ("mic_eq_hi", "High")):
+            col = QVBoxLayout(); col.setSpacing(2)
+            vl = QLabel("0.0dB"); vl.setStyleSheet("font-size: 10px;")
+            sl = ClickSlider(Qt.Orientation.Vertical); sl.setRange(-60, 60); sl.setMinimumHeight(88)
+            sl.valueChanged.connect(lambda v, k=key: self._set(k, v * 0.1))
+            nl = QLabel(title); nl.setStyleSheet("font-size: 10px; font-weight: 600;")
+            col.addWidget(vl, 0, Qt.AlignmentFlag.AlignHCenter); col.addWidget(sl, 1, Qt.AlignmentFlag.AlignHCenter); col.addWidget(nl, 0, Qt.AlignmentFlag.AlignHCenter)
+            faders.addLayout(col); self.mic_eq_lbls[key] = vl; self.mic_eq_sls[key] = sl
+        strip.addLayout(faders, 1); strip.addWidget(_vline())
+
+        dyn = QVBoxLayout(); dyn.setSpacing(6)
+        r_dl = QHBoxLayout(); r_dl.setSpacing(8)
+        self.cb_mlvl = QCheckBox("Leveler (2.5:1)"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
+        self.cb_mlim = QCheckBox("Limiter (6:1)"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
+        r_dl.addWidget(self.cb_mlvl); r_dl.addWidget(self.cb_mlim); dyn.addLayout(r_dl)
+        self.lbl_mdrv, self.sl_mdrv = self._slider(dyn, "Drive / Squeeze", 0, 100, 1.0, "mic_drive_pct")
+        self.lbl_mgain, self.sl_mgain = self._slider(dyn, "Output Boost", 0, 180, 0.1, "mic_gain_db")
+        dyn.addStretch(); strip.addLayout(dyn, 2)
+
+        rm.addLayout(strip, 1); cm.addLayout(lm, 1); cm.addWidget(_vline()); cm.addLayout(rm, 2)
         self.tabs.addTab(t_mic, "Microphone")
 
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
@@ -800,7 +860,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_hz", 80.0), ("mic_tonemeister", True), ("mic_presence_db", 0.0), ("mic_deess_db", 0.0), ("mic_comp_enabled", False), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tonemeister", True), ("mic_eq_lo", 0.0), ("mic_eq_mid", 0.0), ("mic_eq_hi", 0.0), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_drive_pct", 40.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
@@ -842,15 +902,18 @@ class ControlWindow(QDialog):
     def sync_widgets(self):
         c = self.ctrl.config
         self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
-        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_tm, c.get("mic_tonemeister", True)), (self.cb_mcomp, c.get("mic_comp_enabled", False))]:
+        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm, c.get("mic_tonemeister", True)), (self.cb_mlvl, c.get("mic_lvl_enabled", False)), (self.cb_mlim, c.get("mic_lim_enabled", False))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
-        self.lbl_mhpf.setText(f"dcBlocker High-Pass ({c.get('mic_hpf_hz', 80.0):.0f} Hz)")
-        self.lbl_mpres.setText(f"Vocal Presence ({c.get('mic_presence_db', 0.0):+.1f} dB)")
-        self.lbl_mdeess.setText(f"De-Esser Cut (-{c.get('mic_deess_db', 0.0):.1f} dB)")
-        self.lbl_mgain.setText(f"Mic Output Trim ({c.get('mic_gain_db', 0.0):+.1f} dB)")
-        for sl, val in [(self.sl_mhpf, int(round(c.get("mic_hpf_hz", 80.0)))), (self.sl_mpres, int(round(c.get("mic_presence_db", 0.0) * 10))), (self.sl_mdeess, int(round(c.get("mic_deess_db", 0.0) * 10))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
+        for k in ("mic_eq_lo", "mic_eq_mid", "mic_eq_hi"):
+            val = float(c.get(k, 0.0))
+            self.mic_eq_lbls[k].setText(f"{val:+.1f}dB")
+            self.mic_eq_sls[k].blockSignals(True); self.mic_eq_sls[k].setValue(int(round(val * 10))); self.mic_eq_sls[k].blockSignals(False)
+        self.lbl_mdrv.setText(f"Drive / Squeeze ({c.get('mic_drive_pct', 40.0):.0f}%)")
+        self.lbl_mgain.setText(f"Output Boost (+{c.get('mic_gain_db', 0.0):.1f} dB)")
+        for sl, val in [(self.sl_mdrv, int(round(c.get("mic_drive_pct", 40.0)))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
+        self.mic_canvas.update()
         self.cb_profile.blockSignals(True); self.cb_profile.setCurrentText(c["active_profile"]); self.cb_profile.blockSignals(False)
         self.btn_save.setEnabled(c["active_profile"] in ("User 1", "User 2"))
 
@@ -963,6 +1026,9 @@ class MacBookDspTray(QSystemTrayIcon):
         self.win.sync_widgets()
 
     def on_state(self, text, active):
+        if QApplication.activePopupWidget() is not None:
+            QTimer.singleShot(140, lambda: self.on_state(text, active))
+            return
         if self._last_tray_state != (text, active):
             self._last_tray_state = (text, active)
             label = f"MacBook 12 DSP - {text}"
