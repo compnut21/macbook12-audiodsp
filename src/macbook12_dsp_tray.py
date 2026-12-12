@@ -24,7 +24,7 @@ from PyQt6.QtWidgets import (
 # ==============================================================================
 # 1. Constants, Hardware Identifiers & Sound Profiles
 # ==============================================================================
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0-dev"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
 DSP_MIC_NODE = "effect_input.macbook12_mic"
 DSP_SOURCE_NAME = "effect_output.macbook12_mic"
@@ -77,7 +77,7 @@ DEFAULT_CONFIG = {
     "mic_enabled": True,
     "mic_beam_mode": "Cardioid",
     "mic_hpf_enabled": True,
-    "mic_tonemeister": True,
+    "mic_tm_lo_en": True, "mic_tm_hi_en": True,
     "mic_eq_lo": 0.0, "mic_eq_lo_q": 0.707,
     "mic_eq_mid": 0.0, "mic_eq_mid_q": 1.400,
     "mic_eq_hi": 0.0, "mic_eq_hi_q": 0.707,
@@ -314,7 +314,8 @@ class DspController(QObject):
         bm = self.config.get("mic_beam_mode", "Cardioid")
         g1, g2, prox = (1.0, -1.0, 12.0) if bm == "Cardioid" else ((1.0, -0.63, 9.5) if bm == "Supercardioid" else (0.5, 0.5, 0.0))
         hpf = 80.0 if self.config.get("mic_hpf_enabled", True) else 20.0
-        tm_on = bool(self.config.get("mic_tonemeister", True))
+        tm_lo = bool(self.config.get("mic_tm_lo_en", self.config.get("mic_tonemeister", True)))
+        tm_hi = bool(self.config.get("mic_tm_hi_en", self.config.get("mic_tonemeister", True)))
         elo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_q", 0.707))
         emid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_q", 1.400))
         ehi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_q", 0.707))
@@ -327,7 +328,7 @@ class DspController(QObject):
         p_str = (
             f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} '
             f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
-            f'"mic_tm_lo:Gain" {3.0 if tm_on else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_on else 0.0:.2f} '
+            f'"mic_tm_lo:Gain" {3.0 if tm_lo else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_hi else 0.0:.2f} '
             f'"mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
             f'"mic_lvl:Threshold level (dB)" {lvl_thr:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
             f'"mic_lmix:Gain 1" {0.0 if lvl_on else 1.0:.1f} "mic_lmix:Gain 2" {1.0 if lvl_on else 0.0:.1f} '
@@ -597,6 +598,29 @@ class WheelFader(ClickSlider):
         self._on_wheel_q(0.15 if e.angleDelta().y() > 0 else -0.15)
         e.accept()
 
+class MicMeter(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.db = -60.0
+        self.setFixedHeight(14)
+
+    def set_db(self, db):
+        self.db = max(-60.0, min(0.0, db))
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w, h = self.width() - 48, self.height() - 2
+        p.fillRect(0, 1, w, h, QColor("#171a21"))
+        ratio = (self.db + 60.0) / 60.0
+        fw = int(w * ratio)
+        if fw > 0:
+            g = QLinearGradient(0, 0, w, 0)
+            g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
+            p.fillRect(0, 1, fw, h, g)
+        p.setPen(QColor("#8b95a5")); p.setFont(QFont("Sans", 7))
+        p.drawText(w + 4, 0, 44, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.db:.0f} dB")
+
 class MicCanvas(QWidget):
     def __init__(self, ctrl):
         super().__init__()
@@ -617,7 +641,8 @@ class MicCanvas(QWidget):
             p.setPen(QColor("#8b95a5")); p.drawText(2, y - 6, 28, 12, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
         c = self.ctrl.config
         hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
-        tm = bool(c.get("mic_tonemeister", True))
+        tm_lo = bool(c.get("mic_tm_lo_en", c.get("mic_tonemeister", True)))
+        tm_hi = bool(c.get("mic_tm_hi_en", c.get("mic_tonemeister", True)))
         elo, qlo = float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_lo_q", 0.707))
         emid, qmid = float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_mid_q", 1.400))
         ehi, qhi = float(c.get("mic_eq_hi", 0.0)), float(c.get("mic_eq_hi_q", 0.707))
@@ -625,7 +650,7 @@ class MicCanvas(QWidget):
         for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
             db = (
                 _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0)
-                + (_bq_db_trig("ls", c1, s1, c2, s2, 110.0, 0.707, 3.0) + _bq_db_trig("pk", c1, s1, c2, s2, 18500.0, 1.410, -22.0) if tm else 0.0)
+                + (_bq_db_trig("ls", c1, s1, c2, s2, 110.0, 0.707, 3.0) if tm_lo else 0.0) + (_bq_db_trig("pk", c1, s1, c2, s2, 18500.0, 1.410, -22.0) if tm_hi else 0.0)
                 + _bq_db_trig("ls", c1, s1, c2, s2, 160.0, qlo, elo)
                 + _bq_db_trig("pk", c1, s1, c2, s2, 3500.0, qmid, emid)
                 + _bq_db_trig("hs", c1, s1, c2, s2, 6800.0, qhi, ehi)
@@ -741,13 +766,16 @@ class ControlWindow(QDialog):
         row_bm.addWidget(self.cb_beam, 1)
         self.cb_mhpf = QCheckBox("High-Pass @ 80Hz 12dB/oct")
         self.cb_mhpf.toggled.connect(lambda c: self._set("mic_hpf_enabled", c))
-        self.cb_tm = QCheckBox("ToneMeister EQ")
-        self.cb_tm.toggled.connect(lambda c: self._set("mic_tonemeister", c))
+        self.cb_tm_lo = QCheckBox("Low-End Warmth (110 Hz +3 dB)")
+        self.cb_tm_lo.toggled.connect(lambda c: self._set("mic_tm_lo_en", c))
+        self.cb_tm_hi = QCheckBox("Ultrasonic Notch (18.5 kHz -22 dB)")
+        self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
-        lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm); lm.addStretch(); lm.addWidget(b_mrst)
+        lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi); lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
         self.mic_canvas = MicCanvas(self.ctrl); rm.addWidget(self.mic_canvas)
+        self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
         strip = QHBoxLayout(); strip.setSpacing(14)
 
         faders = QHBoxLayout(); faders.setSpacing(10)
@@ -810,6 +838,7 @@ class ControlWindow(QDialog):
 
         self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(35)
         self._sync_timer.timeout.connect(self._flush_sync)
+        self._meter_proc = None; self._meter_stop = threading.Event()
         self.tel_timer = QTimer(self); self.tel_timer.setInterval(1000)
         self.tel_timer.timeout.connect(self._refresh_telemetry)
         self.tabs.currentChanged.connect(self._on_tab_change)
@@ -825,7 +854,37 @@ class ControlWindow(QDialog):
         box.addWidget(w); box.addWidget(sl); layout.addLayout(box)
         return w, sl
 
+    def _start_meter(self):
+        if self._meter_proc is not None:
+            return
+        self._meter_stop.clear()
+        def _run():
+            src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
+            p = subprocess.Popen(["pw-record", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            self._meter_proc = p
+            try:
+                while not self._meter_stop.is_set():
+                    buf = p.stdout.read(1600)
+                    if not buf:
+                        break
+                    pk = max(abs(int.from_bytes(buf[i:i+2], "little", signed=True)) for i in range(0, len(buf) - 1, 2)) / 32768.0
+                    db = 20.0 * math.log10(max(1e-3, pk))
+                    QTimer.singleShot(0, lambda d=db: self.mic_meter.set_db(d))
+            finally:
+                p.terminate(); self._meter_proc = None
+        threading.Thread(target=_run, daemon=True).start()
+
+    def _stop_meter(self):
+        self._meter_stop.set()
+        if self._meter_proc:
+            self._meter_proc.terminate(); self._meter_proc = None
+        self.mic_meter.set_db(-60.0)
+
     def _on_tab_change(self, idx):
+        if self.isVisible() and idx == 2:
+            self._start_meter()
+        else:
+            self._stop_meter()
         if self.isVisible() and idx == 3:
             self._refresh_telemetry(); self.tel_timer.start()
         else:
@@ -871,7 +930,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tonemeister", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_drive_pct", 40.0), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_drive_pct", 40.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
@@ -913,7 +972,7 @@ class ControlWindow(QDialog):
     def sync_widgets(self):
         c = self.ctrl.config
         self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
-        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm, c.get("mic_tonemeister", True)), (self.cb_mlvl, c.get("mic_lvl_enabled", False)), (self.cb_mlim, c.get("mic_lim_enabled", False))]:
+        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mlvl, c.get("mic_lvl_enabled", False)), (self.cb_mlim, c.get("mic_lim_enabled", False))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
         for k in ("mic_eq_lo", "mic_eq_mid", "mic_eq_hi"):
@@ -974,6 +1033,7 @@ class ControlWindow(QDialog):
         self._on_tab_change(self.tabs.currentIndex())
 
     def hideEvent(self, event):
+        self._stop_meter()
         self.tel_timer.stop()
         super().hideEvent(event)
 
