@@ -135,14 +135,14 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 
 ---
 
-## 4. Dual-Microphone Array DSP (`D20` — Post-v1.0 Reference)
+## 4. Dual-Microphone Array DSP (`D20` — Verified `AID22` `builtin_microphone_general.dspg`)
 
-- **DC Blocker High-Pass (`dcBlocker`):** `80.0 Hz`
-- **Dual-Mic Beamformer (`BF`):** Active `3,000 Hz – 10,000 Hz` spatial window, `-60 dB` off-axis floor, `500 ms` adaptation
+- **Signal Chain (`3ch In -> 1ch Mono Out`, `blockSize = 480`):** `in (3ch)` -> `dcBlocker` (`80.0 Hz`) -> `reblocker` -> `micSense` (`aufx sens` noise reduction, `-9 / -12 dB` thresholds) -> `preDSPGain` -> `ANALY_MIC` (FFT) -> `BF` (`aufx bmfd` beamformer) -> `SYNTH_bfOut` (iFFT) -> `ToneMeister` -> `userGain` (`mvol`, `mmut`) -> `out (1ch)`
+- **Beamformer (`BF`):** Active `3,000 Hz – 10,000 Hz` spatial window, `-60.0 dB` off-axis floor, `500 ms` adaptation
 - **Mic Analytical Corrective EQ (`ToneMeister`):**
 
 | Band | Filter Type | Frequency (Hz) | Q | Gain (dB) |
 | :--- | :--- | ---: | ---: | ---: |
-| 1 | Low-Pass | 40.00 | 666.667 | +0.00 |
-| 2 | All-Pass / Phase | 110.00 | 0.707 | +3.00 |
+| ~~1~~ | ~~Low-Pass *(Bypassed `Q = 666.667`)*~~ | ~~40.00~~ | ~~666.667~~ | ~~+0.00~~ |
+| 2 | Shelf (`type = 11`) | 110.00 | 0.707 | +3.00 |
 | 3 | Peaking (Bell) | 18500.00 | 1.410 | -22.00 |
