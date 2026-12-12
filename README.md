@@ -1,29 +1,40 @@
-# MacBook10,1 (12-inch Retina) Linux Audio DSP (`v0.4.1`)
+# MacBook10,1 (12-inch Retina) Linux Audio DSP
 
 System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for the 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1` — Cirrus Logic CS4208) on Linux.
 
-## Overview
-The fanless 12-inch Retina MacBook uses four micro-drivers arranged left-to-right across the keyboard deck (**`FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right**) and relies heavily on macOS CoreAudio DSP (`D20`) to sound full and balanced.
-
-`macbook12-audiodsp` recreates Apple's macOS CoreAudio (`D20`) 2-way active speaker DSP architecture in native PipeWire:
-
-```text
-Stereo App Input (Locked at 0 dBFS via monitor.channel-volumes = false)
-  └─► RMS Loudness Normalizer (sc4_1882)
-  └─► Volume-Adaptive Excursion HPF (55 Hz @ Low Vol → 90 Hz @ Max Vol)
-  └─► Zero-Latency Psychoacoustic VirtBass (95→179 Hz fundamental -> 110–220 Hz harmonics)
-  └─► Apple Tone2 Contour + 4-Anchor VarEQ Loudness Shelves + 8-Band ISO Graphic EQ
-  └─► 4-Band LR4 Dynamic Compressor (180 Hz | 1.15 kHz | 6.8 kHz — Normal / Midnight)
-  └─► 2250 Hz LR4 2-Way Active Crossover (RL/RR Woofers + FL/FR Tweeters) & Tone3 Driver EQs
-  └─► Post-Dynamics In-DSP Master Volume → -1.5 dBFS Brickwall Limiters → CS4208 TDM
-```
-
-### What It Does
+## What It Does
 - **Authentic Mac-Like Sound on Linux:** Reconstructs Apple's 4-speaker acoustic tuning so music, movies, and calls sound full, warm, and clear instead of thin or boxy.
 - **Natural Volume Control:** Desktop volume keys and OSD work seamlessly across all 16 volume steps, automatically balancing bass warmth and clarity whether you're listening at a whisper or turned all the way up.
 - **One-Click Sound Profiles:** Switch instantly between **Apple-Like** (default), **Music**, **Movie**, **Broadcast**, and **Workstation** (flat reference), or save your own tweaks into two custom profile slots.
 - **Clean, Intuitive Control Window:** Fine-tune bass punch, vocal clarity, stereo width, late-night dynamic leveling (**Midnight Mode**), or an 8-band graphic equalizer directly from the system tray.
 - **Zero-Hassle Headphone & Bluetooth Switching:** Automatically steps aside when you plug in headphones or connect Bluetooth/AirPlay/USB audio, then re-engages the moment you switch back to internal speakers.
+
+---
+## Under the Hood: 2-Way Active DSP Architecture
+
+The fanless 12-inch Retina MacBook packs four matched full-range micro-drivers across the keyboard deck (**`FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right**) driven by a Cirrus Logic `CS4208` codec. On macOS, `coreaudiod` turns those four micro-drivers into a **virtual 2-way active speaker system** (`RL / RR` as dedicated woofers, `FL / FR` as dedicated tweeters) to eliminate Doppler intermodulation and aluminum chassis ringing.
+
+`macbook12-audiodsp` reconstructs that exact architecture in native PipeWire (`44.1 kHz / 32-bit`):
+
+```text
+Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
+  ├─► 1. Loudness & Excursion Front-End
+  │     ├─► Series RMS Normalizer (-14 dBFS threshold, 2:1 slow leveling)
+  │     └─► 4-Anchor VarEQ Sliding Excursion HPF (55 Hz @ low vol → 90 Hz @ max vol, 24 dB/oct LR4)
+  ├─► 2. Zero-Latency Psychoacoustic VirtBass
+  │     └─► 42–95 Hz extraction → 2nd/3rd/4th harmonics (110–220 Hz) → zero-lookahead sidechain limiter
+  ├─► 3. Tonal Contour & User Shaping
+  │     ├─► Apple Tone2 (6-band acoustic contour) + 4-Anchor VarEQ Low/Mid/Air Shelves
+  │     └─► Vocal Dialogue Boost (2.6 kHz) + 8-Band ISO Octave Graphic EQ (125 Hz – 16 kHz)
+  ├─► 4. 4-Band LR4 Multiband Compressor (180.18 Hz | 1147.32 Hz | 6794.81 Hz)
+  │     └─► Normal mode (transient headroom + -3.0 dB master trim) or Midnight mode (evening leveling)
+  └─► 5. Phase-Coherent 2250 Hz LR4 2-Way Active Crossover & Per-Driver EQs (Tone3)
+        ├─► Inner Woofer Pair (RL, RR < 2250 Hz): 7-band Left / 6-band Right cavity compensation
+        ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ Mid-Side stage width + 6-band L / 4-band R EQ
+        └─► Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
+```
+
+For the complete decoded Apple CoreAudio filter tables (`Tone1`–`Tone3`, `VarEQ`, `VirtBass`, `Comp`, `Buzz`, `ControlFreakLF/HF`, `SpeakerProtect`, and the dual-microphone array), see **[`docs/APPLE_COREAUDIOD_REFERENCE.md`](docs/APPLE_COREAUDIOD_REFERENCE.md)**.
 
 ---
 
@@ -58,5 +69,5 @@ cd macbook12-audiodsp
 
 ---
 
-## AI Co-Pilot Disclaimer ✨
-This PipeWire filter graph, installer script, and PyQt6 tray controller were co-designed, tuned from REW acoustic sweeps, and debugged in real time with **Google Gemini**. Because even tiny laptop speakers deserve a little machine-learning magic.
+## Built with an AI Co-Pilot 🤖✨
+This PipeWire DSP engine, CoreAudio binary reverse-engineering, installer script, and PyQt6 tray app were architected, tuned, and debugged in a marathon late-night session with **Google Gemini**. Because even an ultra-thin fanless laptop deserves big-speaker soul.
