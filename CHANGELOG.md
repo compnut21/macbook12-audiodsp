@@ -1,12 +1,14 @@
-# Changelog
-
-All notable changes to macbook12-audiodsp are documented in this file.
-
 ## v0.5.0 (2026-12-12)
-### Changed & Verified
-- **Complete Apple CoreAudio Reference (`docs/APPLE_COREAUDIOD_REFERENCE.md`):** Decoded and documented the full speaker and dual-microphone DSP graphs (`builtin_speaker_out.dspg`, `builtin_microphone_general.dspg`) and binary presets (`AID5` / `AID22` / `AID23`, codename `D20`) in exact signal-chain order.
-- **4-Anchor `VarEQ` & `Tone2` / `Tone3` Parity:** Implemented piecewise-linear 4-anchor `VarEQ` interpolation (`55 -> 70 -> 90 Hz` HPF, `165 -> 120 -> 105 Hz` low-shelf, `200 -> 230 Hz` mud dip, `8000 Hz` high-shelf), Apple's 6-band `Tone2` contour, and per-channel `Tone3` driver EQs behind a phase-coherent `2250 Hz` LR4 2-way active crossover (`RL/RR` LF vs. `FL/FR` HF).
-- **Gain Staging, Series `Norm`, & `Comp` Headroom:** Switched `Norm` to 100% series leveling, centered zero-latency `VirtBass` (`110–220 Hz`), aligned `Comp` (`Normal` / `Midnight`) thresholds and `-3.0 dB` master trim with a `3.5x` (`+10.88 dB`) macOS 16-tick volume taper, and moved `Outer Stage Width` ahead of asymmetric `Tone3` EQs.
+
+- **Official Apple `D20` (`AID22`) Acoustic Baseline:**
+  - Replaced `Norm` with stereo sidechain-filtered `sc3_1427` (`55.0 Hz` detector HPF, `5.56 ms` attack, `100.0 ms` release, `-12.0 dB` target, `3.0:1` ratio, `1.0 dB` knee, `+4.0 dB` makeup).
+  - Matched Apple's exact `AID22` 4-anchor `VarEQ` loudness curve (`55–70 Hz` `12 dB/oct` HPF, `+16.0 -> -6.0 dB` low-shelf, `200–230 Hz` mud dip, `8000 Hz` high-shelf) and `Comp` ratios/makeups (`50.0 ms` release, `1.0 dB` knee) with post-dynamics volume-relative threshold tracking.
+  - Switched the `2250 Hz` active 2-way crossover to `12 dB/oct` `LR2` (`Q = 0.500`) with inverted tweeter polarity for `0°` phase-coherent midrange summing, and added `Buzz` (`22.4 ms`, `7.57:1`) LF and `ControlFreakHF` (`29.0 ms`, `2.0:1`) HF dynamic protection guards.
+  - Configured KDE Plasma desktop volume step to `6.25%` (16 ticks) in `manage.sh` and baked 65% `Apple-Like` defaults into `config/macbook12-dsp.conf`.
+- **Interactive REW-Style 8-Band Parametric EQ & Streamlined 3-Tab UI:**
+  - Consolidated into a clean 3-tab PyQt6 window (`General`, `Equalizer`, `Advanced`) featuring a 60 FPS REW-style 8-band parametric EQ canvas (`60 Hz – 20 kHz`) with live `-- VarEQ Dynamic` and `... Driver Bandpass` overlays.
+  - Mapped Bands 2–7 to Apple's `Tone2` contour filters and Bands 1 & 8 to dedicated Low/High Shelves (`Q = 0.707` locked), paired with a context-aware `Freq / Gain / Q` fine-tune slider and wheel control.
+  - Streamlined the system tray menu (`DSP / Auto-Routing`, `Active Profile`, `Settings...`) with thread-safe `QueuedConnection` D-Bus updates and hardware mute sync.
 
 ## v0.4.0 (2026-12-11)
 ### Added
