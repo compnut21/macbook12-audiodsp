@@ -897,7 +897,7 @@ class ControlWindow(QDialog):
 
     def _tick_meter(self):
         # Smooth 60 FPS ballistic decay (-0.45 dB/frame = -27 dB/sec) between 16 ms audio chunks
-        next_rms = max(self._meter_rms, self.mic_meter.rms_db - 0.45)
+        next_rms = max(self._meter_rms, self.mic_meter.rms_db - 1.15)
         self.mic_meter.set_levels(next_rms, self._meter_pk)
 
     def _start_meter(self):
