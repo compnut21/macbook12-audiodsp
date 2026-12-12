@@ -263,6 +263,7 @@ class DspController(QObject):
             f'"comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
             mb_params,
             f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
+            f'"cf_hf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -12.50 - vol_db)):.2f}',
             f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
             f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
         ]

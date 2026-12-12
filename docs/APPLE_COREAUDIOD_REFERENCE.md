@@ -17,6 +17,8 @@ All four physical transducers are identical full-range micro-drivers. macOS assi
 | **Inner Right** | `RR` | `Ch3` (`RW`) | `1` | Low-Frequency (`LF` Woofer) |
 | **Outer Right** | `FR` | `Ch1` (`RT`) | `3` | High-Frequency (`HF` Tweeter) |
 
+> **Hardware & Enclosure Quirks:** Left and right speaker chambers in the 12-inch MacBook unibody are physically asymmetric—the left chamber shares chassis volume with the logic board and USB-C port assembly, while the right chamber sits alongside the terraced battery pack. Apple compensates for these differing internal cavity volumes and slight driver offset with distinct per-channel `Tone3` curves (`RL` vs. `RR`, `FL` vs. `FR`) and asymmetric tweeter arrival delays (`0.104 ms` on `FL` vs. `0.145 ms` on `FR`).
+
 ---
 
 ## 2. Speaker Signal Chain (`builtin_speaker_out.dspg`)
