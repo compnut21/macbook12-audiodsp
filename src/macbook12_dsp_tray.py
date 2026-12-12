@@ -636,37 +636,6 @@ class MicMeter(QWidget):
         p.setPen(QColor("#94a3b8")); p.setFont(QFont("Sans", 7))
         p.drawText(w + 4, 0, 104, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"RMS {self.rms_db:.0f} | Pk {self.hold_db:.0f} dB")
 
-class WheelFader(ClickSlider):
-    def __init__(self, on_wheel_q):
-        super().__init__(Qt.Orientation.Vertical)
-        self._on_wheel_q = on_wheel_q
-    def wheelEvent(self, e):
-        self._on_wheel_q(0.15 if e.angleDelta().y() > 0 else -0.15)
-        e.accept()
-
-class MicMeter(QWidget):
-    def __init__(self):
-        super().__init__()
-        self.db = -60.0
-        self.setFixedHeight(14)
-
-    def set_db(self, db):
-        self.db = max(-60.0, min(0.0, db))
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width() - 48, self.height() - 2
-        p.fillRect(0, 1, w, h, QColor("#171a21"))
-        ratio = (self.db + 60.0) / 60.0
-        fw = int(w * ratio)
-        if fw > 0:
-            g = QLinearGradient(0, 0, w, 0)
-            g.setColorAt(0.0, QColor("#22c55e")); g.setColorAt(0.75, QColor("#eab308")); g.setColorAt(0.95, QColor("#ef4444"))
-            p.fillRect(0, 1, fw, h, g)
-        p.setPen(QColor("#8b95a5")); p.setFont(QFont("Sans", 7))
-        p.drawText(w + 4, 0, 44, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.db:.0f} dB")
-
 class MicCanvas(QWidget):
     BANDS = (("mic_eq_lo_f", "mic_eq_lo", "mic_eq_lo_q", "#14b8a6", 160.0, 0.707),
              ("mic_eq_mid_f", "mic_eq_mid", "mic_eq_mid_q", "#38bdf8", 3150.0, 1.400),
