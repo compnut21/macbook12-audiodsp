@@ -199,7 +199,7 @@ class DspController(QObject):
         hpf, lo_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
         self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
 
-        lin_vol = 0.0 if vol_pct <= 0.5 else 2.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
+        lin_vol = 0.0 if vol_pct <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
         side_g = (0.85 * (max(0.0, min(7.5, self.config["width_db"])) / 7.5)) if self.config["width_enabled"] else 0.0
         self.last_side_g = side_g
 

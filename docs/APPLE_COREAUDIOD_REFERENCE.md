@@ -40,20 +40,7 @@ Stereo Input (2ch: L, R)
 
 ---
 
-## 3. Volume-Variable Dynamic EQ (`VarEQ`)
-
-Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
-
-| Volume Anchor | Band 0 HPF | Band 1 Low-Shelf (`Q=2.0`) | Band 2 Bell | Band 5 High-Shelf | Band 6 Low Bell (`Q=1.45`) | Combined Low Lift |
-| :--- | ---: | :--- | :--- | :--- | :--- | ---: |
-| **6.2%** (Whisper) | 55.00 Hz | 200.00 Hz (**+13.00 dB**) | OFF | 8000.00 Hz (+8.00 dB) | 100.00 Hz (**+3.00 dB**) | **+16.00 dB** |
-| **31.2%** (Low) | 55.00 Hz | 120.00 Hz (**+4.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+3.00 dB) | 100.00 Hz (**+2.50 dB**) | **+6.50 dB** |
-| **56.2%** (Medium) | 55.00 Hz | 100.00 Hz (**+3.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+1.50 dB) | 100.00 Hz (**+1.50 dB**) | **+4.50 dB** |
-| **81.2%** (Loud) | 70.00 Hz | 100.00 Hz (-4.00 dB) | 230.00 Hz (-1.50 dB) | 8000.00 Hz (-3.00 dB) | 115.00 Hz (-2.00 dB) | -6.00 dB |
-
----
-
-## 4. Speaker Processing Stages & Filter Tables
+## 3. Speaker DSP Stages (In Exact Signal-Flow Order)
 
 ### Virtual Bass Harmonic Exciter (`VirtBass`)
 - **Fundamental Cutoff:** `95.0282 Hz` | **Upper Harmonic Target:** `179.1645 Hz`
@@ -76,6 +63,18 @@ Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 | 5 | Peaking (Bell) | 13351.23 Hz | 3.244 | -2.00 dB |
 | 6 | Peaking (Bell) | 8320.31 Hz | 2.647 | -1.50 dB |
 | ~~7–12~~ | ~~Peaking *(Disabled)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296 Hz~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28 dB~~ |
+
+### Volume-Variable Dynamic EQ (`VarEQ`)
+
+Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
+
+| Volume Anchor | Band 0 HPF | Band 1 Low-Shelf (`Q=2.0`) | Band 2 Bell | Band 5 High-Shelf | Band 6 Low Bell (`Q=1.45`) | Combined Low Lift |
+| :--- | ---: | :--- | :--- | :--- | :--- | ---: |
+| **6.2%** (Whisper) | 55.00 Hz | 200.00 Hz (**+13.00 dB**) | OFF | 8000.00 Hz (+8.00 dB) | 100.00 Hz (**+3.00 dB**) | **+16.00 dB** |
+| **31.2%** (Low) | 55.00 Hz | 120.00 Hz (**+4.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+3.00 dB) | 100.00 Hz (**+2.50 dB**) | **+6.50 dB** |
+| **56.2%** (Medium) | 55.00 Hz | 100.00 Hz (**+3.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+1.50 dB) | 100.00 Hz (**+1.50 dB**) | **+4.50 dB** |
+| **81.2%** (Loud) | 70.00 Hz | 100.00 Hz (-4.00 dB) | 230.00 Hz (-1.50 dB) | 8000.00 Hz (-3.00 dB) | 115.00 Hz (-2.00 dB) | -6.00 dB |
+
 
 ### Per-Channel Driver Corrective EQ (`Tone3`)
 Grouped by physical driver (retaining original preset slot numbers). Left and right enclosures use distinct corrective curves to compensate for asymmetric internal chassis volumes (logic board vs. battery placement):
@@ -138,7 +137,7 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 
 ---
 
-## 5. Dual-Microphone Array DSP (`builtin_microphone_general.dspg`)
+## 4. Dual-Microphone Array DSP (`builtin_microphone_general.dspg`)
 
 > **Hardware Capture Topology (`numChansIn = 3` vs. 2 Physical Mics):**
 > The 12-inch MacBook has **2 physical MEMS microphones** along the left edge (`Ch 0` Front/Primary Mic, `Ch 1` Rear/Secondary Mic). On the `CS4208` codec, `NID 0x19` (`0x90a60100`, `[Fixed] Int Mic`) routes to stereo `ADC1` (`NID 0x06`), while `NID 0x1a`, `0x1b`, and `0x1c` are physically unconnected (`0x400000f0`, `[N/A]`). macOS `AppleHDA` appends a 3rd software reference channel (`Ch 2`) to feed `BeamItFD`'s second input bus. On Linux, `macbook12-audio-driver` exposes the 2 physical mics directly (`front-left,front-right` stereo capture).
