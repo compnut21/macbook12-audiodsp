@@ -17,6 +17,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
+    QStyle, QStyleOptionSlider,
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
     QSlider, QStackedWidget, QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
@@ -530,19 +531,22 @@ def _vareq_resp_trig(c1, s1, c2, s2, vol_pct, vareq_on):
     return _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0) + _bq_db_trig("ls", c1, s1, c2, s2, lo_f, 1.25, lo_db) + _bq_db_trig("pk", c1, s1, c2, s2, mid_f, 1.60, mid_db) + _bq_db_trig("hs", c1, s1, c2, s2, 8000.0, 0.707, hi_db)
 
 class ScaleBar(QWidget):
-    def __init__(self, lo, hi, marks):
+    def __init__(self, slider, lo, hi, marks):
         super().__init__()
-        self.lo, self.hi, self.marks = lo, hi, marks
-        self.setFixedHeight(13)
+        self.sl, self.lo, self.hi, self.marks = slider, lo, hi, marks
+        self.setFixedHeight(15)
 
     def paintEvent(self, _):
         p = QPainter(self); p.setFont(QFont("Sans", 7))
-        pad = 7; w = max(1, self.width() - pad * 2)
+        opt = QStyleOptionSlider(); self.sl.initStyleOption(opt)
+        sr = self.sl.style().subControlRect(QStyle.ComplexControl.CC_Slider, opt, QStyle.SubControl.SC_SliderHandle, self.sl)
+        hw = sr.width() if sr.isValid() else 16
+        x0, x1 = hw / 2.0, max(hw / 2.0 + 1.0, self.width() - hw / 2.0)
         for val, txt in self.marks:
-            x = int(pad + w * ((val - self.lo) / max(1e-6, self.hi - self.lo)))
-            p.setPen(QColor("#475569")); p.drawLine(x, 0, x, 3)
+            x = round(x0 + (x1 - x0) * ((val - self.lo) / max(1e-6, self.hi - self.lo)))
+            p.setPen(QColor("#475569")); p.drawLine(x, 0, x, 4)
             p.setPen(QColor("#94a3b8"))
-            p.drawText(max(0, min(self.width() - 34, x - 17)), 2, 34, 11, Qt.AlignmentFlag.AlignCenter, txt)
+            p.drawText(x - 20, 4, 40, 11, Qt.AlignmentFlag.AlignCenter, txt)
 
 class EqCanvas(QWidget):
     def __init__(self, ctrl, on_change):
@@ -945,14 +949,15 @@ class ControlWindow(QDialog):
         box = QVBoxLayout(); box.setSpacing(1)
         w = QCheckBox(label) if toggle_key else QLabel(label)
         sl = ClickSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi)
-        sl.setTickPosition(QSlider.TickPosition.TicksBelow)
-        sl.setTickInterval(step if step else max(1, (hi - lo) // 6))
+        if not marks:
+            sl.setTickPosition(QSlider.TickPosition.TicksBelow)
+            sl.setTickInterval(step if step else max(1, (hi - lo) // 6))
         if toggle_key:
             w.toggled.connect(lambda c: self._set(toggle_key, c))
         sl.valueChanged.connect(lambda v: self._set(key, v * scale))
         box.addWidget(w); box.addWidget(sl)
         if marks:
-            box.addWidget(ScaleBar(lo, hi, marks))
+            box.addWidget(ScaleBar(sl, lo, hi, marks))
         layout.addLayout(box)
         return w, sl
 
