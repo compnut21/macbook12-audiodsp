@@ -6,14 +6,15 @@ post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 4-Tab Py
 """
 
 import json
+import math
 import re
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QIcon
+from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
@@ -33,54 +34,28 @@ CONFIG_DIR = Path.home() / ".config" / "macbook12-dsp"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 ICON_DIR = Path.home() / ".local" / "share" / "macbook12-dsp" / "assets"
 
-# Apple Tone2 6-band parametric slots (t2_1..6) & ascending display order
+# 8 Parametric EQ Bands (Slots 1-6 = Apple Tone2, Slots 7-8 = User Extra Bands)
 TONE2_APPLE = [
-    [3119.27,  1.190,  2.12],
-    [148.99,   2.039, -2.03],
-    [411.17,   2.000,  2.50],
-    [298.96,   2.275, -3.24],
-    [13351.23, 3.244, -2.00],
-    [8320.31,  2.647, -1.50],
+    [3119.27, 1.190, 2.12], [148.99, 2.039, -2.03], [411.17, 2.000, 2.50], [298.96, 2.275, -3.24],
+    [13351.23, 3.244, -2.00], [8320.31, 2.647, -1.50], [80.00, 1.414, 0.00], [5500.00, 1.414, 0.00],
 ]
-TONE2_DISPLAY_ORDER = [1, 3, 2, 0, 5, 4]  # Sorted low -> high: 149, 299, 411, 3119, 8320, 13351 Hz
+TONE2_DISPLAY_ORDER = (6, 1, 3, 2, 0, 7, 5, 4)
+EQ_COLORS = ("#14b8a6", "#f97316", "#eab308", "#22c55e", "#38bdf8", "#f43f5e", "#a855f7", "#ec4899")
+GRID_F = (20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
+GRID_DB = (-12, -6, 0, 6, 12)
 
 def _t2_with_gains(gains):
-    return [[TONE2_APPLE[i][0], TONE2_APPLE[i][1], gains[i]] for i in range(6)]
+    return [[TONE2_APPLE[i][0], TONE2_APPLE[i][1], gains[i]] for i in range(8)]
 
 STATIC_PROFILES = ["Apple-Like", "Music", "Movie", "Broadcast", "Workstation"]
 ALL_PROFILES = STATIC_PROFILES + ["User 1", "User 2"]
 
 PRESETS = {
-    "Apple-Like": {
-        "vareq_enabled": True, "width_enabled": False, "width_db": 3.0,
-        "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
-        "virtbass_pct": 75.0, "dialogue_db": 0.0, "air_db": 0.0,
-        "tone2_bands": [list(b) for b in TONE2_APPLE],
-    },
-    "Music": {
-        "vareq_enabled": True, "width_enabled": True, "width_db": 4.5,
-        "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": False,
-        "virtbass_pct": 85.0, "dialogue_db": 0.0, "air_db": 1.0,
-        "tone2_bands": _t2_with_gains([2.50, -1.00, 2.50, -2.75, -1.50, -0.50]),
-    },
-    "Movie": {
-        "vareq_enabled": True, "width_enabled": True, "width_db": 5.5,
-        "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True,
-        "virtbass_pct": 65.0, "dialogue_db": 2.0, "air_db": 0.5,
-        "tone2_bands": _t2_with_gains([3.20, -1.00, 2.00, -3.00, -1.50, -1.00]),
-    },
-    "Broadcast": {
-        "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
-        "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
-        "virtbass_pct": 25.0, "dialogue_db": 2.0, "air_db": 0.5,
-        "tone2_bands": _t2_with_gains([3.00, -3.50, 1.50, -2.50, -2.50, -1.50]),
-    },
-    "Workstation": {
-        "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
-        "comp_enabled": False, "comp_mode": "Normal", "norm_enabled": False,
-        "virtbass_pct": 0.0, "dialogue_db": 0.0, "air_db": 0.0,
-        "tone2_bands": _t2_with_gains([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    },
+    "Apple-Like": {"vareq_enabled": True, "width_enabled": False, "width_db": 3.0, "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True, "virtbass_pct": 75.0, "tone2_bands": [list(b) for b in TONE2_APPLE]},
+    "Music": {"vareq_enabled": True, "width_enabled": True, "width_db": 4.5, "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 85.0, "tone2_bands": _t2_with_gains((2.50, -1.00, 2.50, -2.75, -1.50, -0.50, 1.00, 0.50))},
+    "Movie": {"vareq_enabled": True, "width_enabled": True, "width_db": 5.5, "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True, "virtbass_pct": 65.0, "tone2_bands": _t2_with_gains((3.20, -1.00, 2.00, -3.00, -1.50, -1.00, 1.50, 1.00))},
+    "Broadcast": {"vareq_enabled": False, "width_enabled": False, "width_db": 0.0, "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True, "virtbass_pct": 25.0, "tone2_bands": _t2_with_gains((3.00, -3.50, 1.50, -2.50, -2.50, -1.50, -1.50, 1.00))},
+    "Workstation": {"vareq_enabled": False, "width_enabled": False, "width_db": 0.0, "comp_enabled": False, "comp_mode": "Normal", "norm_enabled": False, "virtbass_pct": 0.0, "tone2_bands": _t2_with_gains((0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0))},
 }
 
 DEFAULT_CONFIG = {
@@ -172,6 +147,8 @@ class DspController(QObject):
                 raw = json.loads(CONFIG_FILE.read_text())
                 for k, v in raw.items():
                     if k in cfg and k != "user_profiles":
+                        if k == "tone2_bands" and isinstance(v, list) and len(v) == 6:
+                            v = v + [list(TONE2_APPLE[6]), list(TONE2_APPLE[7])]
                         cfg[k] = v
                 if isinstance(raw.get("user_profiles"), dict):
                     for slot in ("User 1", "User 2"):
@@ -272,8 +249,7 @@ class DspController(QObject):
             f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
             f'"vareq_lo_L:Freq" {lo_f:.2f} "vareq_lo_R:Freq" {lo_f:.2f} "vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
             f'"vareq_mid_L:Freq" {mid_f:.2f} "vareq_mid_R:Freq" {mid_f:.2f} "vareq_mid_L:Gain" {mid_db:.3f} "vareq_mid_R:Gain" {mid_db:.3f}',
-            f'"vareq_hi_L:Gain" {hi_db + self.config["air_db"]:.3f} "vareq_hi_R:Gain" {hi_db + self.config["air_db"]:.3f}',
-            f'"voice_L:Gain" {self.config["dialogue_db"]:.3f} "voice_R:Gain" {self.config["dialogue_db"]:.3f}',
+            f'"vareq_hi_L:Gain" {hi_db:.3f} "vareq_hi_R:Gain" {hi_db:.3f}',
             f'"comp_mix_L:Gain 1" {dry_g:.1f} "comp_mix_L:Gain 2" {wet_g:.1f}',
             f'"comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
             mb_params,
@@ -429,6 +405,78 @@ def _hdr(text):
     l.setStyleSheet("color: palette(mid); font-size: 10px; font-weight: 700; letter-spacing: 0.9px;")
     return l
 
+def _bq_db(kind, f, f0, q, g, fs=44100.0):
+    w0 = 2.0 * math.pi * f0 / fs; cw, sw = math.cos(w0), math.sin(w0); al = sw / (2.0 * max(0.05, q)); A = 10.0 ** (g / 40.0)
+    if kind == "pk": b0, b1, b2, a0, a1, a2 = 1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A
+    elif kind == "hp": b0, b1, b2, a0, a1, a2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + al, -2 * cw, 1 - al
+    else:
+        sq = 2.0 * math.sqrt(A) * al; s = -1.0 if kind == "ls" else 1.0
+        b0 = A * ((A + 1) + s * (A - 1) * cw + sq); b1 = -2.0 * s * A * ((A - 1) + s * (A + 1) * cw); b2 = A * ((A + 1) + s * (A - 1) * cw - sq)
+        a0 = (A + 1) - s * (A - 1) * cw + sq; a1 = 2.0 * s * ((A - 1) - s * (A + 1) * cw); a2 = (A + 1) - s * (A - 1) * cw - sq
+    w = 2.0 * math.pi * f / fs; c1, s1, c2, s2 = math.cos(w), math.sin(w), math.cos(2.0 * w), math.sin(2.0 * w)
+    nr, ni, dr, di = b0 + b1 * c1 + b2 * c2, -(b1 * s1 + b2 * s2), a0 + a1 * c1 + a2 * c2, -(a1 * s1 + a2 * s2)
+    return 10.0 * math.log10(max(1e-24, (nr * nr + ni * ni) / max(1e-24, dr * dr + di * di)))
+
+def _vareq_resp_db(f, vol_pct, vareq_on):
+    hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, vareq_on)
+    return _bq_db("hp", f, hpf, 0.707, 0.0) + _bq_db("ls", f, lo_f, 1.25, lo_db) + _bq_db("pk", f, mid_f, 1.60, mid_db) + _bq_db("hs", f, 8000.0, 0.707, hi_db)
+
+class EqCanvas(QWidget):
+    def __init__(self, ctrl, on_change):
+        super().__init__(); self.ctrl, self.on_change, self.sel_disp, self.dragging = ctrl, on_change, 4, None
+        self.setMinimumHeight(215)
+    def _r(self): return 40, 10, self.width() - 52, self.height() - 32
+    def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(20.0, min(20000.0, f)) / 20.0) / 3.0)
+    def _xf(self, x): l, _, w, _ = self._r(); return 20.0 * (1000.0 ** max(0.0, min(1.0, (x - l) / max(1, w))))
+    def _dy(self, d): _, t, _, h = self._r(); return t + h * (0.5 - max(-15.0, min(15.0, d)) / 30.0)
+    def _yd(self, y): _, t, _, h = self._r(); return (0.5 - max(0.0, min(1.0, (y - t) / max(1, h)))) * 30.0
+    def selected_slot(self): return TONE2_DISPLAY_ORDER[self.sel_disp]
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            bands = self.ctrl.config["tone2_bands"]
+            best = min(range(8), key=lambda di: math.hypot(e.position().x() - self._fx(bands[TONE2_DISPLAY_ORDER[di]][0]), e.position().y() - self._dy(bands[TONE2_DISPLAY_ORDER[di]][2])))
+            slot = TONE2_DISPLAY_ORDER[best]
+            if math.hypot(e.position().x() - self._fx(bands[slot][0]), e.position().y() - self._dy(bands[slot][2])) < 18:
+                self.sel_disp = self.dragging = best; self.on_change(commit=False); self.update()
+    def mouseMoveEvent(self, e):
+        if self.dragging is not None:
+            b = self.ctrl.config["tone2_bands"][TONE2_DISPLAY_ORDER[self.dragging]]
+            b[0] = round(self._xf(e.position().x()), 1); b[2] = max(-12.0, min(12.0, round(self._yd(e.position().y()) * 4.0) / 4.0))
+            self.on_change(commit=True); self.update()
+    def mouseReleaseEvent(self, _): self.dragging = None
+    def wheelEvent(self, e):
+        b = self.ctrl.config["tone2_bands"][self.selected_slot()]
+        b[1] = max(0.20, min(10.0, round(b[1] + (0.15 if e.angleDelta().y() > 0 else -0.15), 2)))
+        self.on_change(commit=True); self.update()
+    def paintEvent(self, _):
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); l, t, w, h = self._r()
+        p.fillRect(self.rect(), QColor("#111318")); p.fillRect(l, t, w, h, QColor("#171a21")); p.setFont(QFont("Sans", 8))
+        for f in GRID_F:
+            x = int(self._fx(f)); p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
+            p.setPen(QColor("#8b95a5")); p.drawText(x - 15, t + h + 14, 30, 14, Qt.AlignmentFlag.AlignCenter, f"{f // 1000}k" if f >= 1000 else str(f))
+        for db in GRID_DB:
+            y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
+            p.setPen(QColor("#8b95a5")); p.drawText(4, y - 7, 32, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+        bands = self.ctrl.config["tone2_bands"]; freqs = tuple(20.0 * (1000.0 ** (i / 180.0)) for i in range(181))
+        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+            f0, q, g = bands[slot]
+            if abs(g) < 0.05 and di != self.sel_disp: continue
+            path = QPainterPath()
+            for j, f in enumerate(freqs):
+                pt = QPointF(self._fx(f), self._dy(_bq_db("pk", f, f0, q, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
+            c = QColor(EQ_COLORS[di]); c.setAlpha(165 if di == self.sel_disp else 65); p.setPen(QPen(c, 1.5)); p.drawPath(path)
+        vp, tp, fp = QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(self._fx(20.0), self._dy(0.0))
+        for j, f in enumerate(freqs):
+            t2 = sum(_bq_db("pk", f, f0, q, g) for f0, q, g in bands); vd = _vareq_resp_db(f, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = self._fx(f)
+            yv, yt = self._dy(vd), self._dy(t2 + vd)
+            vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt))
+        fp.lineTo(self._fx(20000.0), self._dy(0.0)); gr = QLinearGradient(0, t, 0, t + h); gr.setColorAt(0.0, QColor(56, 189, 248, 58)); gr.setColorAt(1.0, QColor(244, 63, 94, 42))
+        p.fillPath(fp, gr); p.setPen(QPen(QColor("#94a3b8"), 1.3, Qt.PenStyle.DashLine)); p.drawPath(vp); p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
+        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+            f0, _, g = bands[slot]; x, y, r = self._fx(f0), self._dy(g), (9 if di == self.sel_disp else 7)
+            p.setBrush(QColor(EQ_COLORS[di])); p.setPen(QPen(QColor("#ffffff" if di == self.sel_disp else "#111318"), 2)); p.drawEllipse(QPointF(x, y), r, r)
+            p.setPen(QColor("#111318")); p.setFont(QFont("Sans", 7, QFont.Weight.Bold)); p.drawText(int(x - r), int(y - r), r * 2, r * 2, Qt.AlignmentFlag.AlignCenter, str(di + 1))
+
 class ControlWindow(QDialog):
     def __init__(self, ctrl, on_sync):
         super().__init__()
@@ -472,7 +520,8 @@ class ControlWindow(QDialog):
         self.cb_norm.toggled.connect(lambda c: self._set("norm_enabled", c))
         l1.addWidget(self.cb_vareq); l1.addLayout(row_mb); l1.addWidget(self.cb_norm); l1.addStretch()
 
-        r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Active Array"))
+        r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Array & Bass"))
+        self.lbl_vb, self.sl_vb = self._slider(r1, "Virtual Bass Exciter", 0, 100, 1.0, "virtbass_pct")
         self.cb_width, self.sl_width = self._slider(r1, "Outer Stage Width", 0, 75, 0.1, "width_db", "width_enabled")
         lbl_arr = QLabel("Active 2-Way Split (2250 Hz LR2): Inner RL/RR Woofers • Outer FL/FR Tweeters")
         lbl_arr.setStyleSheet("color: palette(mid); font-size: 11px;")
@@ -481,51 +530,40 @@ class ControlWindow(QDialog):
         c1.addLayout(l1, 1); c1.addWidget(_vline()); c1.addLayout(r1, 1)
         self.tabs.addTab(t1, "General")
 
-        t3 = QWidget(); c3 = QHBoxLayout(t3); c3.setContentsMargins(12, 12, 12, 12); c3.setSpacing(18)
-        l3 = QVBoxLayout(); l3.setSpacing(12); l3.addWidget(_hdr("Harmonic Low-End"))
-        self.lbl_vb, self.sl_vb = self._slider(l3, "Virtual Bass Exciter", 0, 100, 1.0, "virtbass_pct")
-        l3.addStretch()
-        r3 = QVBoxLayout(); r3.setSpacing(12); r3.addWidget(_hdr("Dialogue & Air"))
-        self.lbl_dial, self.sl_dial = self._slider(r3, "Vocal / Dialogue Clarity", 0, 60, 0.1, "dialogue_db")
-        self.lbl_air, self.sl_air = self._slider(r3, "High-Frequency Air", -30, 40, 0.1, "air_db")
-        r3.addStretch()
-        c3.addLayout(l3, 1); c3.addWidget(_vline()); c3.addLayout(r3, 1)
-        self.tabs.addTab(t3, "Effects")
+        t4 = QWidget(); v4 = QVBoxLayout(t4); v4.setContentsMargins(10, 10, 10, 10); v4.setSpacing(8)
+        pills = QHBoxLayout(); pills.setSpacing(4)
+        self.eq_pills = []
+        for di in range(8):
+            b = QPushButton(); b.setCheckable(True); b.setStyleSheet("font-size: 11px; padding: 3px 5px;")
+            b.clicked.connect(lambda _, idx=di: (setattr(self.eq_canvas, "sel_disp", idx), self.sync_widgets(), self.eq_canvas.update()))
+            pills.addWidget(b, 1); self.eq_pills.append(b)
+        v4.addLayout(pills)
 
-        t4 = QWidget(); h4 = QHBoxLayout(t4); h4.setContentsMargins(12, 12, 12, 12); h4.setSpacing(16)
-        cols4 = QHBoxLayout(); cols4.setSpacing(8)
-        self.t2_val_lbls, self.t2_sls, self.t2_freq_sp, self.t2_q_sp = {}, {}, {}, {}
-        for slot in TONE2_DISPLAY_ORDER:
-            freq, q_val, gain = TONE2_APPLE[slot]
-            col = QVBoxLayout(); col.setSpacing(4); col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-            vl = QLabel(f"{gain:+.2f}"); vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sl = ClickSlider(Qt.Orientation.Vertical); sl.setRange(-24, 24); sl.setValue(int(round(gain * 4)))
-            sl.setMinimumHeight(130); sl.setMinimumWidth(34)
-            sl.setTickPosition(QSlider.TickPosition.TicksBothSides); sl.setTickInterval(8)
-            sl.valueChanged.connect(lambda v, s=slot: self._set_t2(s, 2, v * 0.25))
+        self.eq_canvas = EqCanvas(self.ctrl, self._on_canvas_change)
+        v4.addWidget(self.eq_canvas, 1)
 
-            fsp = QDoubleSpinBox(); fsp.setRange(20.0, 20000.0); fsp.setDecimals(1); fsp.setSingleStep(10.0)
-            fsp.setSuffix(" Hz"); fsp.setFixedWidth(92); fsp.setValue(freq)
-            fsp.valueChanged.connect(lambda v, s=slot: self._set_t2(s, 0, v))
+        insp = QHBoxLayout(); insp.setSpacing(8)
+        self.lbl_eq_sel = QLabel("Band 5:")
+        self.lbl_eq_sel.setStyleSheet("font-weight: 600;")
+        self.sp_eq_f = QDoubleSpinBox(); self.sp_eq_f.setRange(20.0, 20000.0); self.sp_eq_f.setDecimals(1); self.sp_eq_f.setSingleStep(10.0); self.sp_eq_f.setSuffix(" Hz")
+        self.sp_eq_g = QDoubleSpinBox(); self.sp_eq_g.setRange(-12.0, 12.0); self.sp_eq_g.setDecimals(2); self.sp_eq_g.setSingleStep(0.25); self.sp_eq_g.setSuffix(" dB")
+        self.sp_eq_q = QDoubleSpinBox(); self.sp_eq_q.setRange(0.10, 10.00); self.sp_eq_q.setDecimals(2); self.sp_eq_q.setSingleStep(0.05); self.sp_eq_q.setPrefix("Q ")
+        self.sp_eq_f.valueChanged.connect(lambda v: self._set_t2(self.eq_canvas.selected_slot(), 0, v))
+        self.sp_eq_g.valueChanged.connect(lambda v: self._set_t2(self.eq_canvas.selected_slot(), 2, v))
+        self.sp_eq_q.valueChanged.connect(lambda v: self._set_t2(self.eq_canvas.selected_slot(), 1, v))
+        insp.addWidget(self.lbl_eq_sel); insp.addWidget(self.sp_eq_f); insp.addWidget(self.sp_eq_g); insp.addWidget(self.sp_eq_q); insp.addStretch()
+        v4.addLayout(insp)
 
-            qsp = QDoubleSpinBox(); qsp.setRange(0.10, 10.00); qsp.setDecimals(2); qsp.setSingleStep(0.05)
-            qsp.setPrefix("Q "); qsp.setFixedWidth(92); qsp.setValue(q_val)
-            qsp.valueChanged.connect(lambda v, s=slot: self._set_t2(s, 1, v))
-
-            col.addWidget(vl); col.addWidget(sl, 1, Qt.AlignmentFlag.AlignHCenter); col.addWidget(fsp); col.addWidget(qsp)
-            cols4.addLayout(col, 1)
-            self.t2_val_lbls[slot] = vl; self.t2_sls[slot] = sl; self.t2_freq_sp[slot] = fsp; self.t2_q_sp[slot] = qsp
-
-        side4 = QVBoxLayout(); side4.setSpacing(8); side4.addWidget(_hdr("Tone2 Parametric EQ"))
+        utils = QHBoxLayout(); utils.setSpacing(6)
         for btxt, fn in [
-            ("Apple Tone2 Default", self._apple_t2),
+            ("Apple Default", self._apple_t2),
+            ("Smooth Curve", self._smooth_t2),
             ("Flatten (0.0 dB)", self._flat_t2),
-            ("+1 dB Low Contour", lambda: self._shelf_t2([0.0, 1.0, 0.5, 0.5, 0.0, 0.0])),
-            ("+1 dB High Contour", lambda: self._shelf_t2([0.5, 0.0, 0.0, 0.0, 1.0, 1.0])),
+            ("+1 dB Low", lambda: self._set_t2(6, 2, min(12.0, self.ctrl.config["tone2_bands"][6][2] + 1.0))),
+            ("+1 dB High", lambda: self._set_t2(7, 2, min(12.0, self.ctrl.config["tone2_bands"][7][2] + 1.0))),
         ]:
-            b = QPushButton(btxt); b.clicked.connect(fn); side4.addWidget(b)
-        side4.addStretch()
-        h4.addLayout(cols4, 4); h4.addWidget(_vline()); h4.addLayout(side4, 1)
+            b = QPushButton(btxt); b.clicked.connect(fn); utils.addWidget(b, 1)
+        v4.addLayout(utils)
         self.tabs.addTab(t4, "Equalizer")
 
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
@@ -577,7 +615,7 @@ class ControlWindow(QDialog):
         return w, sl
 
     def _on_tab_change(self, idx):
-        if self.isVisible() and idx == 3:
+        if self.isVisible() and idx == 2:
             self._refresh_telemetry(); self.tel_timer.start()
         else:
             self.tel_timer.stop()
@@ -589,12 +627,27 @@ class ControlWindow(QDialog):
     def _set(self, key, val, routing=False):
         self.ctrl.config[key] = val; self.ctrl.save_config(); self.ctrl.sync(force_routing=routing); self.on_sync()
 
+    def _on_canvas_change(self, commit=True):
+        if commit:
+            self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+        else:
+            self.sync_widgets()
+
     def _set_t2(self, slot, field_idx, val):
         self.ctrl.config["tone2_bands"][slot][field_idx] = round(float(val), 3)
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _apple_t2(self):
         self.ctrl.config["tone2_bands"] = [list(b) for b in TONE2_APPLE]
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+
+    def _smooth_t2(self):
+        bands = self.ctrl.config["tone2_bands"]
+        order = TONE2_DISPLAY_ORDER
+        cur = [bands[s][2] for s in order]
+        for idx_o, s in enumerate(order):
+            sm = 0.25 * cur[max(0, idx_o - 1)] + 0.5 * cur[idx_o] + 0.25 * cur[min(len(order) - 1, idx_o + 1)]
+            bands[s][2] = round(sm * 4) / 4
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _flat_t2(self):
@@ -632,20 +685,23 @@ class ControlWindow(QDialog):
 
         self.cb_width.setText(f"Outer Stage Width (+{c['width_db']:.1f} dB)")
         self.lbl_vb.setText(f"Virtual Bass Exciter ({c['virtbass_pct']:.0f}%)")
-        self.lbl_dial.setText(f"Vocal / Dialogue Clarity ({c['dialogue_db']:+.1f} dB)")
-        self.lbl_air.setText(f"High-Frequency Air ({c['air_db']:+.1f} dB)")
 
         for sl, val in [(self.sl_width, int(round(c["width_db"] * 10))),
                         (self.sl_vb, int(round(c["virtbass_pct"]))),
-                        (self.sl_dial, int(round(c["dialogue_db"] * 10))),
-                        (self.sl_air, int(round(c["air_db"] * 10)))]:
+                        ]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
 
-        for slot in TONE2_DISPLAY_ORDER:
-            freq, q_val, gain = c["tone2_bands"][slot]
-            self.t2_val_lbls[slot].setText(f"{gain:+.2f}")
-            for w, val in [(self.t2_sls[slot], int(round(gain * 4))), (self.t2_freq_sp[slot], freq), (self.t2_q_sp[slot], q_val)]:
-                w.blockSignals(True); w.setValue(val); w.blockSignals(False)
+        bands = c["tone2_bands"]
+        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+            f0 = bands[slot][0]
+            self.eq_pills[di].setChecked(di == self.eq_canvas.sel_disp)
+            self.eq_pills[di].setText(f"{di + 1}: {f0/1000:.1f}k" if f0 >= 1000 else f"{di + 1}: {int(f0)}Hz")
+        sel_di = self.eq_canvas.sel_disp
+        f0, q_val, gain = bands[self.eq_canvas.selected_slot()]
+        self.lbl_eq_sel.setText(f"Band {sel_di + 1} (Wheel = Q):")
+        for w, val in [(self.sp_eq_f, f0), (self.sp_eq_g, gain), (self.sp_eq_q, q_val)]:
+            w.blockSignals(True); w.setValue(val); w.blockSignals(False)
+        self.eq_canvas.update()
 
     def showEvent(self, event):
         super().showEvent(event)
