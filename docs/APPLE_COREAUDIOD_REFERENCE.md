@@ -17,6 +17,10 @@ Exact verified signal topology from `AID22/DSP/Graphs/builtin_speaker_out.dspg` 
 - **Verified from plain-text `.dspg` & IEEE-754 float headers:** Graph node order, 2ch -> 4ch `EQSplit`, `Tone1`, `Tone2`, `Tone3` per-channel bitmasks (`1=Ch0 [LT/FL]`, `2=Ch1 [RT/FR]`, `4=Ch2 [LW/RL]`, `8=Ch3 [RW/RR]`), `Comp` crossovers/thresholds/ratios, `VirtBass` frequencies, `Delay` (`0.145 ms`), `SpeakerProtect` limits.
 - **Verified stereo/spatial status (`AID22`):** Crosstalk cancellation (`box XTC` / `aufx axtc`) is commented out in `builtin_speaker_out.dspg`; `AU/aid22-aumx-3dem-appl.aupreset` (Spatial Audio mixer) is not wired into `builtin_speaker_out.dspg`; `builtin_speaker_out_general.austrip`, `_general_0.austrip`, and `_general_3.austrip` are identical (`True`).
 - **Verified `ControlFreakLF` vs. `ControlFreakHF` (`cfrk`) binary diff:** Only 2 float parameters differ across all 1,748 bytes (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`); no static biquad EQ tables exist inside `cfrk`.
+- **Verified `Norm` (`ldnm`), `Buzz` (`buzk`), `Tone1`/`Tone2` (`tmst`), and `Delay` (`cdly`) parameters (`AID22`):**
+  - `Norm`: Target `-12.0 dB`, Ratio `3.0:1`, Attack `5.56 ms`, Release `100.0 ms`, Max Gain `10.0 dB`, Detector HPF `55.0 Hz`, Floor `-20.0 dB`.
+  - `Buzz` (LF anti-rattle detector on `RL/RR`): Band thresholds at `93.75 Hz` (`-6.18 dB`, `7.57:1`), `121.07 Hz` (`-8.16 dB`, `1.46:1`), and `186.16 Hz` (`-8.80 dB`), time constant `22.42 ms`.
+  - `Delay` (`cdly`): `0.104 ms` (`Ch0 / LT`) and `0.145 ms` (`Ch1 / RT`).
 - **Unverified / Proprietary AudioUnit internals (do not guess):** Internal dynamic state machines of `ControlFreakLF`/`HF` (`cfrk`), `Buzz` (`buzk`), and `SpeakerProtect` (`atsp`).
 
 ```text
@@ -33,15 +37,16 @@ Stereo Input (2ch: L, R)
 
 ---
 
-## 2. Volume-Variable Dynamic EQ (`VarEQ` — 12-inch MacBook `D20`)
+## 2. Volume-Variable Dynamic EQ (`VarEQ` — Verified `AID22` 4-Anchor Table)
 
-| Volume Anchor | Low-End Frequency | Low-End Gain | High / Presence Adjustment | Behavior |
-| :--- | ---: | ---: | ---: | :--- |
-| **6.2%** (Whisper) | `200 Hz` | `+13.0 dB` | `+8.0 dB @ 8 kHz`, `+3.0 dB @ 100 Hz` | Heavy Fletcher-Munson warmth & air |
-| **31.2%** (Low) | `120 Hz` | `+4.0 dB` | `-2.0 dB @ 200 Hz`, `+3.0 dB @ 8 kHz` | Warm low-volume contour |
-| **56.2%** (Medium) | `100 Hz` | `+3.0 dB` | `-2.0 dB @ 200 Hz`, `+1.5 dB @ 8 kHz` | Balanced midrange loudness |
-| **81.2%** (Loud) | `100 Hz` | `+3.0 dB` | `-1.0 dB @ 250 Hz`, `-5.0 dB @ 8 kHz` | Flattens boost to preserve headroom |
-| **> 81.2%** (Max) | `100 Hz` | `+3.0 dB` | `-4.0 dB @ 230 Hz`, `-3.0 dB @ 8 kHz` | Cuts upper-bass & treble to prevent distortion |
+Decoded directly from `AID22/DSP/Strips/builtin_speaker_out_general.austrip` (`VarEQ` `vrq2`, 8 bands per volume anchor):
+
+| Volume Anchor | Band 0 (`HPF`) | Band 1 (`Low-Shelf`, `Q=2.0`) | Band 2 (`Bell`) | Band 5 (`High-Shelf`) | Band 6 (`Low Bell`) | Combined Low-End Lift |
+| :--- | ---: | :--- | :--- | :--- | :--- | ---: |
+| **6.2%** (Whisper) | `55 Hz` | `200 Hz` **`+13.0 dB`** | OFF | `8000 Hz` `+8.0 dB` | `100 Hz` **`+3.0 dB`** (`Q=1.45`) | **`+16.0 dB`** |
+| **31.2%** (Low) | `55 Hz` | `120 Hz` **`+4.0 dB`** | `200 Hz` `-2.0 dB` | `8000 Hz` `+3.0 dB` | `100 Hz` **`+2.5 dB`** (`Q=1.45`) | **`+6.5 dB`** |
+| **56.2%** (Medium) | `55 Hz` | `100 Hz` **`+3.0 dB`** | `200 Hz` `-2.0 dB` | `8000 Hz` `+1.5 dB` | `100 Hz` **`+1.5 dB`** (`Q=1.45`) | **`+4.5 dB`** |
+| **81.2%** (Loud) | `70 Hz` | `100 Hz` `-4.0 dB` | `230 Hz` `-1.5 dB` | `8000 Hz` `-3.0 dB` | `115 Hz` `-2.0 dB` | `-6.0 dB` (Headroom) |
 
 ---
 
@@ -67,6 +72,7 @@ Stereo Input (2ch: L, R)
 | 4 | Peaking (Bell) | 298.96 | 2.275 | -3.24 |
 | 5 | Peaking (Bell) | 13351.23 | 3.244 | -2.00 |
 | 6 | Peaking (Bell) | 8320.31 | 2.647 | -1.50 |
+| ~~7–12~~ | ~~Peaking *(Disabled `en=0`)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28~~ |
 
 ### Per-Channel Driver Corrective EQ (`Tone3` — Verified `AID22` Channel Masks)
 Each slot carries an IEEE-754 channel bitmask (`1=Ch0 [LT/FL]`, `2=Ch1 [RT/FR]`, `4=Ch2 [LW/RL]`, `8=Ch3 [RW/RR]`, `15=All 4ch`). Left and right enclosures have distinct corrective bands due to asymmetric internal chassis volumes (logic board vs. battery placement):
@@ -103,15 +109,24 @@ Each slot carries an IEEE-754 channel bitmask (`1=Ch0 [LT/FL]`, `2=Ch1 [RT/FR]`,
 | 30 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 3500.00 | 3.000 | +3.30 |
 | 31 | `2` (`Ch1`: RT / FR) | Peaking (Bell) | 3070.00 | 2.468 | -2.83 |
 
-### 4-Band Dynamic Compressor (`Comp`)
-- **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.814 Hz`
+### 4-Band Dynamic Compressor (`Comp` — Verified `AID22` `mstk` Dump)
+- **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.8140 Hz` | **Master Output Trim:** `-3.00 dB`
 
-| Band | Frequency Range | Threshold (dBFS) | Ratio |
-| :--- | :--- | ---: | ---: |
-| Band 1 (Low) | `< 180.1849 Hz` | -22.4602 dB | 3.4:1 |
-| Band 2 (Low-Mid) | `180.1849 – 1147.3245 Hz` | -15.8771 dB | 2.8:1 |
-| Band 3 (Presence) | `1147.3245 – 6794.814 Hz` | -15.0397 dB | 1.6:1 |
-| Band 4 (Air) | `> 6794.814 Hz` | -15.133 dB | 1.8:1 |
+| Band | Frequency Range | Threshold (dBFS) | Ratio | Makeup Gain |
+| :--- | :--- | ---: | ---: | ---: |
+| Band 1 (Low) | `< 180.1849 Hz` | -22.4602 dB | 3.4:1 | **+3.00 dB** |
+| Band 2 (Low-Mid) | `180.1849 – 1147.3245 Hz` | -15.8771 dB | 2.8:1 | +0.00 dB |
+| Band 3 (Presence) | `1147.3245 – 6794.8140 Hz` | -15.0397 dB | 1.6:1 | **+1.10 dB** |
+| Band 4 (Air) | `> 6794.8140 Hz` | -15.1330 dB | 1.8:1 | **+1.00 dB** |
+
+### Anti-Rattle Low-End Limiter (`Buzz` — Verified `AID22` `buzk` Dump on `RL / RR`)
+Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) with `22.4240 ms` envelope time constant (`w[8] = 5.0` bands, upper split references at `1282.97`, `1636.31`, `3308.89`, `4925.60`, and `10000.00 Hz`):
+
+| Sub-Band | Center / Cutoff Frequency | Threshold (dBFS) | Ratio |
+| :--- | ---: | ---: | ---: |
+| Low-Excursion Guard | `93.7456 Hz` | -6.1823 dB | 7.57:1 |
+| Mid-Bass Guard | `121.0719 Hz` | -8.1571 dB | 1.46:1 |
+| Upper-Bass Guard | `186.1645 Hz` | -8.7953 dB | 1.00:1 |
 
 ### Thermal & Excursion Protection (`SpeakerProtect` & `Delay`)
 - **Woofer Pair Role (`LF`):** Max excursion `x_lim = 115.0 mm`, thermal voice-coil resonance `14.0 Hz`, temp limit `50.0°C`

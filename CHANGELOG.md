@@ -4,6 +4,7 @@ All notable changes to macbook12-audiodsp are documented in this file.
 
 ## v0.4.1 (2026-12-11)
 ### Changed & Verified
+- **Verified `VarEQ`, `Comp`, & `Buzz` Binary Parameters:** Applied Apple's exact `Comp` Band 1 `+3.0 dB` low-end makeup gain (`+1.1 dB` presence, `+1.0 dB` air), `VarEQ` combined low-end lift (`+4.5 dB` to `+16.0 dB`) with `70–95 Hz` sliding excursion HPF, zero-latency `VirtBass` (`110–220 Hz`), and phase-matched `2250 Hz` LR4 2-way active crossover (`RL/RR` LF vs. `FL/FR` HF).
 - **Exact `AID22` Per-Channel `Tone3` & `Tone2` Curves (`config/macbook12-dsp.conf`):** Replaced full-range REW chassis cuts with Apple's exact `Tone2` 6-band contour EQ and per-channel `Tone3` asymmetric driver corrections (`Ch0=FL`, `Ch1=FR`, `Ch2=RL`, `Ch3=RR`) plus zero-allocation `bq_allpass` (`~0.145 ms`) tweeter crossover alignment.
 - **Unified `VarEQ` & `Virtual Bass` (`src/macbook12_dsp_tray.py`):** Consolidated `Adaptive Loudness` (`VarEQ` 100–160 Hz sliding cutoff + contour) and `Virtual Bass Exciter` (`95 -> 179 Hz`), enabled `RMS Loudness Normalizer` by default in `Apple-Like`, and verified `XTC` / `3dem` spatializers are inactive in `builtin_speaker_out.dspg`.
 

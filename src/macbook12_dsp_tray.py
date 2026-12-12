@@ -86,16 +86,18 @@ def run_cmd(cmd, check=False):
 def compute_vareq(vol_pct, vareq_on):
     v = max(0.0, min(100.0, vol_pct)) / 100.0
     if not vareq_on:
-        return 120.0, 0.0, 0.0
-    hpf = 100.0 + 60.0 * (v ** 1.25)
+        return 80.0, 0.0, 0.0
+    # Excursion HPF: 70 Hz up to 65% vol -> 95 Hz at 100% vol (keeps 95-130 Hz bass punch intact at 90-100%)
+    hpf = 70.0 if v <= 0.65 else 70.0 + 25.0 * ((v - 0.65) / 0.35)
+    # AID22 VarEQ combined low-end lift (+16 dB @ 6%, +6.5 dB @ 31%, +4.5 dB @ 56%, +1.5 dB @ 80%, 0 dB @ 100%)
     if v <= 0.812:
         t = v / 0.812
-        lo_db = 10.0 * ((1.0 - t) ** 1.35) + 3.0
-        hi_db = 8.0 * ((1.0 - t) ** 1.4) - 5.0 * (t ** 2)
+        lo_db = 11.5 * ((1.0 - t) ** 1.5) + 4.5 * (1.0 - (t ** 2.0))
+        hi_db = 8.0 * ((1.0 - t) ** 1.4) - 3.0 * (t ** 2)
     else:
         t = (v - 0.812) / 0.188
-        lo_db = 3.0 - 4.0 * t
-        hi_db = -5.0 + 2.0 * t
+        lo_db = 1.1 * (1.0 - t)
+        hi_db = -3.0 - 1.5 * t
     return hpf, lo_db, hi_db
 
 class DspController(QObject):
@@ -200,10 +202,10 @@ class DspController(QObject):
         comp_on = bool(self.config.get("comp_enabled", True))
         is_mid = self.config.get("comp_mode") == "Midnight"
         mb_specs = [
-            ("mb1_sc4", -36.0 if is_mid else -22.46, 8.0 if is_mid else 3.4, 2.5 if is_mid else 0.0),
+            ("mb1_sc4", -36.0 if is_mid else -22.46, 8.0 if is_mid else 3.4, 5.5 if is_mid else 3.0),
             ("mb2_sc4", -36.0 if is_mid else -15.88, 7.0 if is_mid else 2.8, 6.0 if is_mid else 0.0),
-            ("mb3_sc4", -38.0 if is_mid else -15.04, 7.5 if is_mid else 1.6, 7.0 if is_mid else 0.0),
-            ("mb4_sc4", -35.0 if is_mid else -15.13, 6.0 if is_mid else 1.8, 4.5 if is_mid else 0.0),
+            ("mb3_sc4", -38.0 if is_mid else -15.04, 7.5 if is_mid else 1.6, 7.5 if is_mid else 1.1),
+            ("mb4_sc4", -35.0 if is_mid else -15.13, 6.0 if is_mid else 1.8, 5.0 if is_mid else 1.0),
         ]
         mb_params = " ".join(
             f'"{n}:Threshold level (dB)" {thr:.2f} "{n}:Ratio (1:n)" {rat:.2f} "{n}:Makeup gain (dB)" {mk:.2f}'
