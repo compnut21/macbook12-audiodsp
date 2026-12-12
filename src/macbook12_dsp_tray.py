@@ -88,8 +88,8 @@ DEFAULT_CONFIG = {
     "active_profile": "Apple-Like",
     **PRESETS["Apple-Like"],
     "user_profiles": {
-        "User 1": dict(PRESETS["Apple-Like"]),
-        "User 2": dict(PRESETS["Apple-Like"]),
+        "User 1": json.loads(json.dumps(PRESETS["Apple-Like"])),
+        "User 2": json.loads(json.dumps(PRESETS["Workstation"])),
     },
 }
 
@@ -964,7 +964,7 @@ class ControlWindow(QDialog):
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _on_profile(self, name):
-        self.ctrl.apply_profile(name); self.on_sync()
+        QTimer.singleShot(0, lambda n=name: (self.ctrl.apply_profile(n), self.on_sync()))
 
     def _on_save(self):
         self.ctrl.save_user_profile(); self.on_sync()
