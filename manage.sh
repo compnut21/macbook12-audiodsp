@@ -95,8 +95,19 @@ ensure_surround_profile() {
     return
   fi
 
-  echo "[*] Setting $card profile to analog-surround-40..."
-  pactl set-card-profile "$card" output:analog-surround-40 2>/dev/null || true
+  local cur_prof
+  cur_prof=$(pactl list cards | awk '/pci-0000_00_1f\.3/{f=1} f && /Active Profile:/{print $3; exit}')
+  if [[ "$cur_prof" == output:analog-surround-40* ]]; then
+    echo "[*] Keeping active 4-channel card profile ($cur_prof)..."
+    return
+  fi
+
+  local target_prof="output:analog-surround-40"
+  if pactl list cards | grep -q "output:analog-surround-40+input:analog-stereo"; then
+    target_prof="output:analog-surround-40+input:analog-stereo"
+  fi
+  echo "[*] Setting $card profile to $target_prof..."
+  pactl set-card-profile "$card" "$target_prof" 2>/dev/null || true
 }
 
 install_dsp() {
