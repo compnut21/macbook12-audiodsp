@@ -10,6 +10,7 @@ System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for 
 - **Zero-Hassle Headphone & Bluetooth Switching:** Automatically steps aside when you plug in headphones or connect Bluetooth/AirPlay/USB audio, then re-engages the moment you switch back to internal speakers.
 
 ---
+
 ## Under the Hood: Active 2-Way DSP Architecture
 
 The fanless 12-inch Retina MacBook packs four matched full-range micro-drivers across the keyboard deck (**`FL` outer left, `RL` inner left, `RR` inner right, `FR` outer right**) driven by a Cirrus Logic `CS4208` codec. On macOS, `coreaudiod` turns those four micro-drivers into a **virtual active 2-way speaker system** (`RL / RR` as dedicated woofers, `FL / FR` as dedicated tweeters) to eliminate Doppler intermodulation and aluminum chassis ringing.
@@ -32,9 +33,11 @@ Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
         ├─► Inner Woofer Pair (RL, RR < 2250 Hz): 7-band Left / 6-band Right cavity compensation
         ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ Mid-Side stage width + 6-band L / 4-band R EQ
         └─► [Dynamic] Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
+
 ```
 
 ### Live Tray Daemon Control Loop (`src/macbook12_dsp_tray.py`)
+
 Alongside the static PipeWire graph, the userspace PyQt6 tray service runs a zero-polling event loop (`pactl subscribe` + `1s` fallback):
 - **Dynamic Volume & `VarEQ` Tracking:** Reads desktop volume changes in real time and pushes updated `VarEQ` shelf gains, sliding excursion HPF cutoffs (`55–90 Hz`), and post-dynamics master gains directly to PipeWire via `pw-cli set-param` with zero audio dropouts.
 - **Instant Profile & Toggle Switching:** Hot-swaps `Normal` / `Midnight` compressor targets, `VirtBass` harmonic drive, `Outer Stage Width`, and 8-band ISO EQ curves without restarting PipeWire.
@@ -46,7 +49,7 @@ For the complete decoded Apple CoreAudio filter tables (`Tone1`–`Tone3`, `VarE
 
 ## Requirements & Dependencies
 
-1. **Hardware & Kernel Driver:** 12-inch Retina MacBook (`MacBook8,1` / `9,1` / `10,1`) with the 4-channel CS4208 audio driver: [`leifliddy/macbook12-audio-driver`](https://github.com).
+1. **Hardware & Kernel Driver:** 12-inch Retina MacBook (`MacBook8,1` / `9,1` / `10,1`) with the 4-channel CS4208 audio driver: [leifliddy/macbook12-audio-driver](https://github.com).
 2. **Audio & UI Stack:** PipeWire `1.0.0+`, WirePlumber `0.5.0+`, SWH LADSPA plugins (`sc4_1882`, `sc4m_1916`, `harmonic_gen_1220`, `fast_lookahead_limiter_1913`), PyQt6, `pactl`, and `pw-cli`.
 
 - **Fedora / Ultramarine:** `sudo dnf install python3-pyqt6 ladspa-swh-plugins pipewire-utils pulseaudio-utils`
@@ -61,7 +64,9 @@ For the complete decoded Apple CoreAudio filter tables (`Tone1`–`Tone3`, `VarE
 git clone https://github.com/compnut21/macbook12-audiodsp.git
 cd macbook12-audiodsp
 ./manage.sh -i
+
 ```
+
 *(Run `./manage.sh -u` to uninstall the global PipeWire configs, tray binary, and systemd user service.)*
 
 ---
@@ -76,4 +81,5 @@ cd macbook12-audiodsp
 ---
 
 ## Built with an AI Co-Pilot 🤖✨
+
 This PipeWire DSP engine, CoreAudio binary reverse-engineering, installer script, and PyQt6 tray app were architected, tuned, and debugged in a marathon late-night session with **Google Gemini**. Because even an ultra-thin fanless laptop deserves big-speaker soul.
