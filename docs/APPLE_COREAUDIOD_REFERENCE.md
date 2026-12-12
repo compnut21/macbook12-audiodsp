@@ -3,6 +3,11 @@
 Human-readable DSP architecture and decoded filter parameters extracted from macOS Ventura (`/System/Library/Audio/Tunings/` — Apple internal codename `D20`, 4-channel CS4208 + dual-mic array).
 Physical driver order (left -> right across keyboard deck): **`FL` (Outer Left), `RL` (Inner Left), `RR` (Inner Right), `FR` (Outer Right)**.
 
+> **Hardware Topology & Channel Order Notes:**
+> - **Identical Full-Range Drivers:** All four physical transducers are identical full-range micro-drivers; macOS runs them in a **virtual 2-way active role** (`LF` woofer role vs. `HF` tweeter role) via `Tone3` crossover filters to prevent Doppler intermodulation.
+> - **Raw CS4208 Hardware TDM Slots (`0, 1, 2, 3`):** `0 = FL (Outer L)`, `1 = RR (Inner R)`, `2 = RL (Inner L)`, `3 = FR (Outer R)`.
+> - **Linux PipeWire / ALSA `analog-surround-40` Map:** `[ FL, FR, RL, RR ]` (kernel driver remaps TDM slots to standard surround order).
+
 ---
 
 ## 1. Signal Chain Overview (`builtin_speaker_out.dspg`)
@@ -18,8 +23,8 @@ App Stereo Input (L, R)
   └─► VarEQ (Volume-Variable Dynamic EQ @ 6.2%, 31.2%, 56.2%, 81.2%)
   └─► Comp (4-Band Dynamic Compressor)
   └─► EQSplit -> 4-Channel Routing (FL, RL, RR, FR)
-        ├─► Woofer Pair Role (LF): Tone3 -> ControlFreakLF -> SpeakerProtect
-        └─► Tweeter Pair Role (HF): Tone3 -> ControlFreakHF -> SpeakerProtect
+        ├─► Virtual Woofer Pair Role (LF): Tone3 (Driver EQ + ~2.4 kHz LPF) -> ControlFreakLF (Dynamic Limiter) -> SpeakerProtect
+        └─► Virtual Tweeter Pair Role (HF): Tone3 (Driver EQ + ~2.1 kHz HPF) -> ControlFreakHF (Dynamic Limiter) -> SpeakerProtect
   └─► Delay -> Ramp -> CS4208 Hardware Output (FL, RL, RR, FR)
 ```
 
