@@ -138,7 +138,7 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 ## 4. Dual-Microphone Array DSP (`D20` — Verified `AID22` `builtin_microphone_general.dspg`)
 
 > **Hardware Capture Topology Note (`numChansIn = 3` vs. 2 Physical Mics):**
-> The 12-inch MacBook has **2 physical MEMS microphones** along the left edge (`Ch 0` Front/Primary Mic, `Ch 1` Rear/Secondary Mic). macOS opens a 3-channel (`numChansIn = 3`) CS4208 TDM capture stream where `Ch 0` & `Ch 1` carry the two physical mics and `Ch 2` carries an internal codec reference/padding slot. On Linux, `leifliddy/macbook12-audio-driver` exposes the 2 physical mics directly (`front-left,front-right` / 2ch capture), which captures 100% of the physical microphone hardware.
+> The 12-inch MacBook has **2 physical MEMS microphones** along the left edge (`Ch 0` Front/Primary Mic, `Ch 1` Rear/Secondary Mic). Confirmed directly from `CS4208` widget pin configs (`NID 0x19 = 0x90a60100 [Fixed] Int Mic` routed to stereo `ADC1` `NID 0x06`, while `NID 0x1a/0x1b/0x1c = 0x400000f0 [N/A]`): only **2 physical mics** exist on the hardware; macOS `AppleHDA` appends a 3rd software/loopback reference channel (`Ch 2`) for `BeamItFD` (`BF`). On Linux, `leifliddy/macbook12-audio-driver` exposes the 2 physical mics directly (`front-left,front-right` / 2ch capture), which captures 100% of the physical microphone hardware.
 
 ```text
 Hardware Capture (3ch TDM: Ch0=Mic1, Ch1=Mic2, Ch2=Ref/Pad)
