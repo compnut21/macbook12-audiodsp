@@ -21,7 +21,7 @@ Exact verified signal topology from `AID22/DSP/Graphs/builtin_speaker_out.dspg` 
   - `Norm`: Target `-12.0 dB`, Ratio `3.0:1`, Attack `5.56 ms`, Release `100.0 ms`, Max Gain `10.0 dB`, Detector HPF `55.0 Hz`, Floor `-20.0 dB`.
   - `Buzz` (LF anti-rattle detector on `RL/RR`): Band thresholds at `93.75 Hz` (`-6.18 dB`, `7.57:1`), `121.07 Hz` (`-8.16 dB`, `1.46:1`), and `186.16 Hz` (`-8.80 dB`), time constant `22.42 ms`.
   - `Delay` (`cdly`): `0.104 ms` (`Ch0 / LT`) and `0.145 ms` (`Ch1 / RT`).
-- **Unverified / Proprietary AudioUnit internals (do not guess):** Internal dynamic state machines of `ControlFreakLF`/`HF` (`cfrk`), `Buzz` (`buzk`), and `SpeakerProtect` (`atsp`).
+- **Verified `SpeakerProtect` (`atsp`) & `Delay` (`cdly`) parameters (`AID22`):** `LF` thermal ceiling `115.0°C` (`w[42]`), driver resonance `f0 = 391.0 Hz` (`w[16]`), excursion/limit thresholds (`w[14]=5.5`, `w[18]=76.0`); `HF` thermal/excursion thresholds (`w[56]=12.0`, `w[58]=8.0`, `w[66]=20.0`, `w[74]=5000.0 Hz`); `Delay` = `0.104 ms` (`Ch0/LT`) and `0.145 ms` (`Ch1/RT`).
 
 ```text
 Stereo Input (2ch: L, R)
@@ -128,10 +128,10 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 | Mid-Bass Guard | `121.0719 Hz` | -8.1571 dB | 1.46:1 |
 | Upper-Bass Guard | `186.1645 Hz` | -8.7953 dB | 1.00:1 |
 
-### Thermal & Excursion Protection (`SpeakerProtect` & `Delay`)
-- **Woofer Pair Role (`LF`):** Max excursion `x_lim = 115.0 mm`, thermal voice-coil resonance `14.0 Hz`, temp limit `50.0°C`
-- **Tweeter Pair Role (`HF`):** Max excursion `x_lim = 0.20 mm`, thermal voice-coil resonance `2290.0 Hz`
-- **Tweeter Time-Alignment Delay (`Delay`):** `0.145 ms` (`tweetDelay_4XOver`)
+### Driver Protection & Time Alignment (`SpeakerProtect` & `Delay` — Verified `AID22` `atsp` / `cdly`)
+- **Woofer Pair Role (`LF` / `RL, RR`):** Voice-coil thermal limit `115.0°C` (`w[42]`), enclosure/driver resonance `f0 = 391.0 Hz` (`w[16]`), protection thresholds `5.5` (`w[14]`) / `76.0` (`w[18]`)
+- **Tweeter Pair Role (`HF` / `FL, FR`):** High-frequency protection thresholds `12.0` (`w[56]`) / `8.0` (`w[58]`), upper reference `5000.0 Hz` (`w[74]`)
+- **Time-Alignment Delay (`Delay`):** `0.104 ms` (`Ch0 / LT`) and `0.145 ms` (`Ch1 / RT`)
 
 ---
 
