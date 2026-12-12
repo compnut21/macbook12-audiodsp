@@ -10,11 +10,11 @@ The fanless 12-inch Retina MacBook uses four micro-drivers arranged left-to-righ
 ```text
 Stereo App Input (Locked at 0 dBFS via monitor.channel-volumes = false)
   └─► RMS Loudness Normalizer (sc4_1882)
-  └─► Volume-Adaptive Excursion HPF (115 Hz @ Low Vol → 160 Hz @ Max Vol)
-  └─► Dual Psychoacoustic Low-End (D20 VirtBass 95→179 Hz + Sub-Harmonic 190–330 Hz)
-  └─► REW Unibody Chassis EQ + D20 VarEQ Loudness Contour + 8-Band ISO Graphic EQ
+  └─► Volume-Adaptive Excursion HPF (55 Hz @ Low Vol → 90 Hz @ Max Vol)
+  └─► Zero-Latency Psychoacoustic VirtBass (95→179 Hz fundamental -> 110–220 Hz harmonics)
+  └─► Apple Tone2 Contour + 4-Anchor VarEQ Loudness Shelves + 8-Band ISO Graphic EQ
   └─► 4-Band LR4 Dynamic Compressor (180 Hz | 1.15 kHz | 6.8 kHz — Normal / Midnight)
-  └─► 4-Channel Array Matrix (FL | RL — RR | FR Outer Stage Width & Center Anchor)
+  └─► 2250 Hz LR4 2-Way Active Crossover (RL/RR Woofers + FL/FR Tweeters) & Tone3 Driver EQs
   └─► Post-Dynamics In-DSP Master Volume → -1.5 dBFS Brickwall Limiters → CS4208 TDM
 ```
 
@@ -53,13 +53,11 @@ cd macbook12-audiodsp
 ---
 
 ## Roadmap toward `v1.0.0`
-- [x] **`v0.1.0` — Core Foundation:** System-wide 4-channel acoustic baseline, excursion protection, and PyQt6 system tray controller.
-- [x] **`v0.2.0` — Live Control Window:** Persistent Wayland-compatible Control Window with click-to-tick sliders and dynamic tray labels.
-- [x] **`v0.3.0–v0.3.1` — Psychoacoustic Sub-Harmonics & CoreAudio `D20` Reference:** Mono Chebyshev sub-harmonic generator (`190–330 Hz`), smoothed output limiters, and decoded macOS `D20` CoreAudio tables (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
-- [x] **`v0.4.1` — Clean-Slate 4-Channel `D20` Rewrite, In-DSP Volume & Multiband Dynamics:** Post-dynamics In-DSP Master Volume, `VarEQ` adaptive loudness & sliding HPF (`115–160 Hz`), 4-band LR4 compressor (`Normal` / `Midnight`), 4-channel array imaging, 8-band vertical ISO Equalizer, 7 profiles, and live `Advanced` telemetry.
-- [ ] **`v0.5.0` — Preset Voicing & Media Calibration:** Empirical voicing and level-matching across `Apple-Like`, `Music`, `Movie`, `Broadcast`, and `Workstation` profiles using real-world media and REW measurements.
-- [ ] **`v0.6.0` — REW Protection & THD Hardening:** Tighten excursion protections and per-driver THD ceilings across all four micro-drivers (`FL`, `RL`, `RR`, `FR`) using raw REW sweeps.
-- [ ] **`v0.7.0–v1.0.0` — Final Polish & Showcase:** Control Window screenshots, documentation polish, and `v1.0.0` public release.
+- [x] **`v0.1.0` – `v0.3.1` — Foundation, Live UI & CoreAudio Decoding:** System-wide 4-channel PipeWire baseline, Wayland PyQt6 tray controller, automatic headphone bypass, and complete macOS CoreAudio (`D20`) table extraction (`docs/APPLE_COREAUDIOD_REFERENCE.md`).
+- [x] **`v0.4.0` – `v0.4.1-dev` — Verified 2-Way Active DSP, Post-Dynamics Volume & 4-Tab UI:** Post-dynamics In-DSP Master Volume (`monitor.channel-volumes = false`), 4-anchor `VarEQ` frequency/gain interpolation (`55–90 Hz` HPF + low/high shelves), `Tone2` + per-driver `Tone3` EQs, `2250 Hz` LR4 2-way active crossover, 4-band LR4 compressor (`Normal` / `Midnight`), 7 profiles, and live telemetry.
+- [ ] **`v0.5.0` — Next Release (Preset Voicing, Media Calibration & Code Cleanup):** Empirical preset voicing (`Apple-Like`, `Music`, `Movie`, `Broadcast`, `Workstation`), structural cleanup/documentation of `config/macbook12-dsp.conf` and `src/macbook12_dsp_tray.py`, and merging `v0.4.1-dev` into `main` for the `v0.5.0` release.
+- [ ] **Future Plans (Pre-`v1.0.0`):** Dual-microphone array PipeWire capture DSP (`80 Hz` HPF + `ToneMeister` EQ + spectral noise suppression), REW sweep verification, and Control Window UI screenshots.
+- [ ] **`v1.0.0` — Public-Ready Goalpost:** Feature-complete speaker + microphone DSP suite, polished documentation, and first stable `v1.0.0` public release.
 
 ---
 
