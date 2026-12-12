@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 
 from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QAction, QColor, QCursor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
     QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
@@ -816,7 +816,7 @@ class MacBookDspTray(QSystemTrayIcon):
         self.menu = QMenu()
         self.act_status = QAction(f"MacBook 12 DSP v{APP_VERSION}"); self.act_status.setEnabled(False)
         self.menu.addAction(self.act_status)
-        act_open = QAction("Open DSP Controls..."); act_open.triggered.connect(self.open_win); self.menu.addAction(act_open)
+        act_open = QAction("Settings..."); act_open.triggered.connect(self.open_win); self.menu.addAction(act_open)
         self.menu.addSeparator()
 
         self.act_master = QAction("Speaker DSP Active"); self.act_master.setCheckable(True)
@@ -831,14 +831,7 @@ class MacBookDspTray(QSystemTrayIcon):
             prof_menu.addAction(a); self.prof_acts[name] = a
 
         self.menu.addSeparator()
-        self.act_vareq = QAction("Adaptive Loudness"); self.act_vareq.setCheckable(True)
-        self.act_vareq.triggered.connect(lambda c: self._tog("vareq_enabled", c))
-        self.act_width = QAction("Outer Stage Width"); self.act_width.setCheckable(True)
-        self.act_width.triggered.connect(lambda c: self._tog("width_enabled", c))
-        self.menu.addAction(self.act_vareq); self.menu.addAction(self.act_width)
-
-        self.menu.addSeparator()
-        act_quit = QAction("Quit Tray Controller"); act_quit.triggered.connect(lambda: (self.ctrl.stop(), self.app.quit()))
+        act_quit = QAction("Exit"); act_quit.triggered.connect(lambda: (self.ctrl.stop(), self.app.quit()))
         self.menu.addAction(act_quit)
 
         self.setContextMenu(self.menu)
@@ -856,14 +849,14 @@ class MacBookDspTray(QSystemTrayIcon):
         self.win.sync_widgets(); self.win.show(); self.win.raise_(); self.win.activateWindow()
 
     def on_click(self, reason):
-        if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            self.win.hide() if self.win.isVisible() else self.open_win()
+        if reason == QSystemTrayIcon.ActivationReason.DoubleClick:
+            self.open_win()
+        elif reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.menu.popup(QCursor.pos())
 
     def sync_ui(self):
         c = self.ctrl.config
         self.act_master.setChecked(c["dsp_enabled"])
-        self.act_vareq.setChecked(c["vareq_enabled"])
-        self.act_width.setChecked(c["width_enabled"])
         for name, act in self.prof_acts.items():
             act.setChecked(c["active_profile"] == name)
         self.win.sync_widgets()
