@@ -816,7 +816,6 @@ class MacBookDspTray(QSystemTrayIcon):
         self.menu = QMenu()
         self.act_status = QAction(f"MacBook 12 DSP v{APP_VERSION}"); self.act_status.setEnabled(False)
         self.menu.addAction(self.act_status)
-        act_open = QAction("Settings..."); act_open.triggered.connect(self.open_win); self.menu.addAction(act_open)
         self.menu.addSeparator()
 
         self.act_master = QAction("Speaker DSP Active"); self.act_master.setCheckable(True)
@@ -831,11 +830,10 @@ class MacBookDspTray(QSystemTrayIcon):
             prof_menu.addAction(a); self.prof_acts[name] = a
 
         self.menu.addSeparator()
-        act_quit = QAction("Exit"); act_quit.triggered.connect(lambda: (self.ctrl.stop(), self.app.quit()))
-        self.menu.addAction(act_quit)
+        act_open = QAction("Settings..."); act_open.triggered.connect(self.open_win); self.menu.addAction(act_open)
+        act_quit = QAction("Exit"); act_quit.triggered.connect(lambda: (self.ctrl.stop(), self.app.quit())); self.menu.addAction(act_quit)
 
         self.setContextMenu(self.menu)
-        self.activated.connect(self.on_click)
         self.ctrl.state_changed.connect(self.on_state, Qt.ConnectionType.QueuedConnection)
 
         self.sync_ui(); self.show()
@@ -847,10 +845,6 @@ class MacBookDspTray(QSystemTrayIcon):
 
     def open_win(self):
         self.win.sync_widgets(); self.win.show(); self.win.raise_(); self.win.activateWindow()
-
-    def on_click(self, reason):
-        if reason in (QSystemTrayIcon.ActivationReason.Trigger, QSystemTrayIcon.ActivationReason.DoubleClick):
-            self.open_win()
 
     def sync_ui(self):
         c = self.ctrl.config
