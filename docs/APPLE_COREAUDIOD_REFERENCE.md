@@ -44,12 +44,13 @@ Stereo Input (2ch: L, R)
 
 Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 
-| Volume Anchor | Band 0 (`HPF`) | Band 1 (`Low-Shelf`, `Q=2.0`) | Band 2 (`Bell`) | Band 5 (`High-Shelf`) | Band 6 (`Low Bell`) | Combined Low-End Lift |
+| Volume Anchor | Band 0 HPF (Hz) | Band 1 Low-Shelf (`Q=2.0`) | Band 2 Bell | Band 5 High-Shelf | Band 6 Low Bell (`Q=1.45`) | Combined Low Lift (dB) |
+
 | :--- | ---: | :--- | :--- | :--- | :--- | ---: |
-| **6.2%** (Whisper) | `55 Hz` | `200 Hz` **`+13.0 dB`** | OFF | `8000 Hz` `+8.0 dB` | `100 Hz` **`+3.0 dB`** (`Q=1.45`) | **`+16.0 dB`** |
-| **31.2%** (Low) | `55 Hz` | `120 Hz` **`+4.0 dB`** | `200 Hz` `-2.0 dB` | `8000 Hz` `+3.0 dB` | `100 Hz` **`+2.5 dB`** (`Q=1.45`) | **`+6.5 dB`** |
-| **56.2%** (Medium) | `55 Hz` | `100 Hz` **`+3.0 dB`** | `200 Hz` `-2.0 dB` | `8000 Hz` `+1.5 dB` | `100 Hz` **`+1.5 dB`** (`Q=1.45`) | **`+4.5 dB`** |
-| **81.2%** (Loud) | `70 Hz` | `100 Hz` `-4.0 dB` | `230 Hz` `-1.5 dB` | `8000 Hz` `-3.0 dB` | `115 Hz` `-2.0 dB` | `-6.0 dB` (Headroom) |
+| **6.2%** (Whisper) | 55.00 | 200.00 Hz (**+13.00 dB**) | OFF | 8000.00 Hz (+8.00 dB) | 100.00 Hz (**+3.00 dB**) | **+16.00** |
+| **31.2%** (Low) | 55.00 | 120.00 Hz (**+4.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+3.00 dB) | 100.00 Hz (**+2.50 dB**) | **+6.50** |
+| **56.2%** (Medium) | 55.00 | 100.00 Hz (**+3.00 dB**) | 200.00 Hz (-2.00 dB) | 8000.00 Hz (+1.50 dB) | 100.00 Hz (**+1.50 dB**) | **+4.50** |
+| **81.2%** (Loud) | 70.00 | 100.00 Hz (-4.00 dB) | 230.00 Hz (-1.50 dB) | 8000.00 Hz (-3.00 dB) | 115.00 Hz (-2.00 dB) | -6.00 |
 
 ---
 
@@ -115,21 +116,21 @@ Grouped by physical driver (retaining original preset slot numbers). Left and ri
 ### 4-Band Dynamic Compressor (`Comp`)
 - **Crossovers (LR4):** `180.1849 Hz` | `1147.3245 Hz` | `6794.8140 Hz` | **Master Output Trim:** `-3.00 dB`
 
-| Band | Frequency Range | Threshold (dBFS) | Ratio | Makeup Gain |
+| Band | Frequency Range (Hz) | Threshold (dBFS) | Ratio | Makeup Gain (dB) |
 | :--- | :--- | ---: | ---: | ---: |
-| Band 1 (Low) | `< 180.1849 Hz` | -22.4602 dB | 3.4:1 | **+3.00 dB** |
-| Band 2 (Low-Mid) | `180.1849 – 1147.3245 Hz` | -15.8771 dB | 2.8:1 | +0.00 dB |
-| Band 3 (Presence) | `1147.3245 – 6794.8140 Hz` | -15.0397 dB | 1.6:1 | **+1.10 dB** |
-| Band 4 (Air) | `> 6794.8140 Hz` | -15.1330 dB | 1.8:1 | **+1.00 dB** |
+| Band 1 (Low) | < 180.1849 | -22.4602 | 3.4:1 | **+3.00** |
+| Band 2 (Low-Mid) | 180.1849 – 1147.3245 | -15.8771 | 2.8:1 | +0.00 |
+| Band 3 (Presence) | 1147.3245 – 6794.8140 | -15.0397 | 1.6:1 | **+1.10** |
+| Band 4 (Air) | > 6794.8140 | -15.1330 | 1.8:1 | **+1.00** |
 
 ### Anti-Rattle Low-End Limiter (`Buzz` on `RL / RR`)
 Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) with a `22.4240 ms` envelope time constant (`5` sub-bands; upper split references at `1282.97`, `1636.31`, `3308.89`, `4925.60`, and `10000.00 Hz`):
 
-| Sub-Band | Center / Cutoff Frequency | Threshold (dBFS) | Ratio |
+| Sub-Band | Center / Cutoff (Hz) | Threshold (dBFS) | Ratio |
 | :--- | ---: | ---: | ---: |
-| Low-Excursion Guard | `93.7456 Hz` | -6.1823 dB | 7.57:1 |
-| Mid-Bass Guard | `121.0719 Hz` | -8.1571 dB | 1.46:1 |
-| Upper-Bass Guard | `186.1645 Hz` | -8.7953 dB | 1.00:1 |
+| Low-Excursion Guard | 93.7456 | -6.1823 | 7.57:1 |
+| Mid-Bass Guard | 121.0719 | -8.1571 | 1.46:1 |
+| Upper-Bass Guard | 186.1645 | -8.7953 | 1.00:1 |
 
 ### Driver Protection & Time Alignment (`SpeakerProtect` & `Delay` — post-`ControlFreakLF/HF`)
 - **Woofer Pair (`LF` / `RL, RR`):** Voice-coil thermal limit `115.0°C` (`w[42]`), driver resonance `f0 = 391.0 Hz` (`w[16]`), protection thresholds `5.5` (`w[14]`) / `76.0` (`w[18]`).
