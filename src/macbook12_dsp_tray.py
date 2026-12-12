@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller
-Active 2-way PipeWire DSP (RL/RR inner LF woofers, FL/FR outer HF tweeters at 2250 Hz LR4),
+Active 2-way PipeWire DSP (RL/RR inner LF woofers, FL/FR outer HF tweeters at 2250 Hz LR2),
 post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 4-Tab PyQt6 Control UI.
 """
 
@@ -305,7 +305,7 @@ class DspController(QObject):
                 f"Active Profile:       {self.config['active_profile']}\n"
                 f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Gain: {lin_v:.2f}x / +10.9 dB Max)\n"
                 f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
-                f"Active 2-Way Split:   2250 Hz LR4 (RL/RR Woofers < 2.25 kHz | FL/FR Tweeters > 2.25 kHz)\n"
+                f"Active 2-Way Split:   2250 Hz LR2 (RL/RR Woofers < 2.25 kHz | FL/FR Tweeters > 2.25 kHz)\n"
                 f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}"
             ),
             "hw": (
@@ -454,7 +454,7 @@ class ControlWindow(QDialog):
 
         r1 = QVBoxLayout(); r1.setSpacing(12); r1.addWidget(_hdr("4-Channel Active Array"))
         self.cb_width, self.sl_width = self._slider(r1, "Outer Stage Width", 0, 75, 0.1, "width_db", "width_enabled")
-        lbl_arr = QLabel("Active 2-Way Split (2250 Hz LR4): Inner RL/RR Woofers • Outer FL/FR Tweeters")
+        lbl_arr = QLabel("Active 2-Way Split (2250 Hz LR2): Inner RL/RR Woofers • Outer FL/FR Tweeters")
         lbl_arr.setStyleSheet("color: palette(mid); font-size: 11px;")
         lbl_arr.setWordWrap(True)
         r1.addWidget(lbl_arr); r1.addStretch()

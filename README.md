@@ -29,7 +29,7 @@ Stereo App Stream (Locked at 0 dBFS via monitor.channel-volumes = false)
   │     └─► Vocal Dialogue Boost (2.6 kHz) + 8-Band ISO Octave Graphic EQ (125 Hz – 16 kHz)
   ├─► 4. 4-Band LR4 Multiband Compressor (180.18 Hz | 1147.32 Hz | 6794.81 Hz)
   │     └─► Normal mode (transient headroom + -3.0 dB master trim) or Midnight mode (evening leveling)
-  └─► 5. Phase-Coherent 2250 Hz LR4 Active 2-Way Crossover & Per-Driver EQs (Tone3)
+  └─► 5. Phase-Coherent 2250 Hz LR2 Active 2-Way Crossover & Per-Driver EQs (Tone3)
         ├─► Inner Woofer Pair (RL, RR < 2250 Hz): 7-band Left / 6-band Right cavity compensation
         ├─► Outer Tweeter Pair (FL, FR > 2250 Hz): Pre-EQ Mid-Side stage width + 6-band L / 4-band R EQ
         └─► [Dynamic] Post-Dynamics Master Volume (macOS 16-tick taper) → -1.5 dBFS Brickwall Limiters → CS4208
