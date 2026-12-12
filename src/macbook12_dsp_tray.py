@@ -79,8 +79,8 @@ DEFAULT_CONFIG = {
     "mic_hpf_enabled": True,
     "mic_tm_lo_en": True, "mic_tm_hi_en": True,
     "mic_eq_lo": 0.0, "mic_eq_lo_f": 160.0, "mic_eq_lo_q": 0.707,
-    "mic_eq_mid": 0.0, "mic_eq_mid_f": 3500.0, "mic_eq_mid_q": 1.400,
-    "mic_eq_hi": 0.0, "mic_eq_hi_f": 6800.0, "mic_eq_hi_q": 0.707,
+    "mic_eq_mid": 0.0, "mic_eq_mid_f": 3150.0, "mic_eq_mid_q": 1.400,
+    "mic_eq_hi": 0.0, "mic_eq_hi_f": 8000.0, "mic_eq_hi_q": 0.707,
     "mic_lvl_enabled": False,
     "mic_lim_enabled": False,
     "mic_lvl_thr": -20.0,
@@ -322,8 +322,8 @@ class DspController(QObject):
         tm_lo = bool(self.config.get("mic_tm_lo_en", self.config.get("mic_tonemeister", True)))
         tm_hi = bool(self.config.get("mic_tm_hi_en", self.config.get("mic_tonemeister", True)))
         elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), float(self.config.get("mic_eq_lo_q", 1.200))
-        emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3500.0)), float(self.config.get("mic_eq_mid_q", 1.400))
-        ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 6800.0)), 0.707
+        emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3150.0)), float(self.config.get("mic_eq_mid_q", 1.400))
+        ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 8000.0)), 0.707
         lvl_on = bool(self.config.get("mic_lvl_enabled", False))
         lim_on = bool(self.config.get("mic_lim_enabled", False))
         lvl_thr = float(self.config.get("mic_lvl_thr", -20.0))
@@ -627,8 +627,8 @@ class MicMeter(QWidget):
 
 class MicCanvas(QWidget):
     BANDS = (("mic_eq_lo_f", "mic_eq_lo", "mic_eq_lo_q", "#14b8a6", 160.0, 0.707),
-             ("mic_eq_mid_f", "mic_eq_mid", "mic_eq_mid_q", "#38bdf8", 3500.0, 1.400),
-             ("mic_eq_hi_f", "mic_eq_hi", "mic_eq_hi_q", "#f97316", 6800.0, 0.707))
+             ("mic_eq_mid_f", "mic_eq_mid", "mic_eq_mid_q", "#38bdf8", 3150.0, 1.400),
+             ("mic_eq_hi_f", "mic_eq_hi", "mic_eq_hi_q", "#f97316", 8000.0, 0.707))
     def __init__(self, ctrl, on_change):
         super().__init__(); self.ctrl, self.on_change, self.sel, self.drag = ctrl, on_change, 1, None
         self.setFixedHeight(112)
@@ -669,8 +669,8 @@ class MicCanvas(QWidget):
         c = self.ctrl.config; hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
         tm_lo, tm_hi = bool(c.get("mic_tm_lo_en", True)), bool(c.get("mic_tm_hi_en", True))
         flo, elo, qlo = float(c.get("mic_eq_lo_f", 160.0)), float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_lo_q", 1.200))
-        fmid, emid, qmid = float(c.get("mic_eq_mid_f", 3500.0)), float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_mid_q", 1.400))
-        fhi, ehi, qhi = float(c.get("mic_eq_hi_f", 6800.0)), float(c.get("mic_eq_hi", 0.0)), 0.707
+        fmid, emid, qmid = float(c.get("mic_eq_mid_f", 3150.0)), float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_mid_q", 1.400))
+        fhi, ehi, qhi = float(c.get("mic_eq_hi_f", 8000.0)), float(c.get("mic_eq_hi", 0.0)), 0.707
         path = QPainterPath()
         for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
             db = (_bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0)
@@ -948,7 +948,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3500.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 6800.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
