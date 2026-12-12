@@ -86,26 +86,43 @@ def run_cmd(cmd, check=False):
 def compute_vareq(vol_pct, vareq_on):
     v = max(0.0, min(100.0, vol_pct)) / 100.0
     if not vareq_on:
-        return 80.0, 0.0, 0.0
-    # Excursion HPF: 70 Hz up to 65% vol -> 95 Hz at 100% vol (keeps 95-130 Hz bass punch intact at 90-100%)
-    hpf = 70.0 if v <= 0.65 else 70.0 + 25.0 * ((v - 0.65) / 0.35)
-    # AID22 VarEQ combined low-end lift (+16 dB @ 6%, +6.5 dB @ 31%, +4.5 dB @ 56%, +1.5 dB @ 80%, 0 dB @ 100%)
-    if v <= 0.812:
-        t = v / 0.812
-        lo_db = 11.5 * ((1.0 - t) ** 1.5) + 4.5 * (1.0 - (t ** 2.0))
-        if v <= 0.062:
-            hi_db = 8.0
-        elif v <= 0.312:
-            hi_db = 8.0 - 5.0 * ((v - 0.062) / 0.250)
-        elif v <= 0.562:
-            hi_db = 3.0 - 1.5 * ((v - 0.312) / 0.250)
-        else:
-            hi_db = 1.5 - 4.5 * ((v - 0.562) / 0.250)
+        return 75.0, 115.0, 0.0, 200.0, 0.0, 0.0
+    # Piecewise-linear interpolation across AID22 VarEQ 4 anchors (6.2%, 31.2%, 56.2%, 81.2% -> 100%)
+    if v <= 0.062:
+        hpf, lo_f, lo_db, mid_f, mid_db, hi_db = 55.0, 165.0, 16.0, 200.0, 0.0, 8.0
+    elif v <= 0.312:
+        t = (v - 0.062) / 0.250
+        hpf    = 55.0
+        lo_f   = 165.0 - 45.0 * t
+        lo_db  = 16.0 - 9.5 * t
+        mid_f  = 200.0
+        mid_db = -2.0 * t
+        hi_db  = 8.0 - 5.0 * t
+    elif v <= 0.562:
+        t = (v - 0.312) / 0.250
+        hpf    = 55.0
+        lo_f   = 120.0 - 15.0 * t
+        lo_db  = 6.5 - 2.0 * t
+        mid_f  = 200.0
+        mid_db = -2.0
+        hi_db  = 3.0 - 1.5 * t
+    elif v <= 0.812:
+        t = (v - 0.562) / 0.250
+        hpf    = 55.0 + 15.0 * t
+        lo_f   = 105.0
+        lo_db  = 4.5 - 4.5 * t
+        mid_f  = 200.0 + 30.0 * t
+        mid_db = -2.0 + 0.5 * t
+        hi_db  = 1.5 - 4.5 * t
     else:
         t = (v - 0.812) / 0.188
-        lo_db = 1.1 * (1.0 - t)
-        hi_db = -3.0 - 1.5 * t
-    return hpf, lo_db, hi_db
+        hpf    = 70.0 + 20.0 * t
+        lo_f   = 105.0
+        lo_db  = -1.5 * t
+        mid_f  = 230.0
+        mid_db = -1.5
+        hi_db  = -3.0 - 1.0 * t
+    return hpf, lo_f, lo_db, mid_f, mid_db, hi_db
 
 class DspController(QObject):
     state_changed = pyqtSignal(str, bool)
@@ -196,14 +213,14 @@ class DspController(QObject):
         self.node_id = self.find_filter_node_id()
         if not self.node_id:
             return
-        hpf, lo_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
+        hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"])
         self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
 
         lin_vol = 0.0 if vol_pct <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
         side_g = (0.85 * (max(0.0, min(7.5, self.config["width_db"])) / 7.5)) if self.config["width_enabled"] else 0.0
         self.last_side_g = side_g
 
-        norm_wet = 0.70 if self.config["norm_enabled"] else 0.0
+        norm_wet = 1.00 if self.config["norm_enabled"] else 0.0
         vb_lin = (max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.45
 
         comp_on = bool(self.config.get("comp_enabled", True))
@@ -225,7 +242,8 @@ class DspController(QObject):
             f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
             f'"hp1_L:Freq" {hpf:.2f} "hp2_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f} "hp2_R:Freq" {hpf:.2f}',
             f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
-            f'"vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
+            f'"vareq_lo_L:Freq" {lo_f:.2f} "vareq_lo_R:Freq" {lo_f:.2f} "vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
+            f'"vareq_mid_L:Freq" {mid_f:.2f} "vareq_mid_R:Freq" {mid_f:.2f} "vareq_mid_L:Gain" {mid_db:.3f} "vareq_mid_R:Gain" {mid_db:.3f}',
             f'"vareq_hi_L:Gain" {hi_db + self.config["air_db"]:.3f} "vareq_hi_R:Gain" {hi_db + self.config["air_db"]:.3f}',
             f'"voice_L:Gain" {self.config["dialogue_db"]:.3f} "voice_R:Gain" {self.config["dialogue_db"]:.3f}',
             f'"comp_mix_L:Gain 1" {dry_g:.1f} "comp_mix_L:Gain 2" {wet_g:.1f}',

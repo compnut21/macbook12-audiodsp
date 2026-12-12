@@ -136,16 +136,28 @@ Wired directly ahead of `ControlFreakLF` (`EQJoinLF -> Buzz -> ControlFreakLF`) 
 | Upper-Bass Guard | 186.1645 Hz | -8.7953 dBFS | 1.00:1 |
 
 ### Tweeter Time-Alignment Delay (`Delay` / `cdly` on `FL / FR`)
-- **Outer Left (`FL` / `Ch0`):** `0.104 ms`
-- **Outer Right (`FR` / `Ch1`):** `0.145 ms`
+Compensates for physical acoustic path-length differences between the outer tweeter pair (`FL`, `FR`) and inner woofer pair (`RL`, `RR`) ahead of `ControlFreakHF`:
+
+| Target Channel | Delay Time | Purpose |
+| :--- | ---: | :--- |
+| `FL` (`Ch0` / Outer Left) | 0.104 ms | Acoustic arrival alignment with `RL` (`Ch2`) |
+| `FR` (`Ch1` / Outer Right) | 0.145 ms | Acoustic arrival alignment with `RR` (`Ch3`) |
 
 ### Pair 2-Way Crossover & Dynamic Band Controllers (`ControlFreakLF` & `ControlFreakHF` / `cfrk`)
-- **Role:** Execute the symmetric 2-way active split (`ControlFreakLF` `< ~2.25 kHz` on `RL/RR`; `ControlFreakHF` `> ~2.25 kHz` on `FL/FR`) and per-band dynamic excursion/sibilance limiting downstream of `mvol`.
-- **Parameters:** Both 1,748-byte presets share identical 18-band dynamic detector curves (`w[12]=20.0`, `w[14]=0.10`, 18 sub-band cells of `3.0 / 10.0 / 0.50`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
+Executes the symmetric 2-way active split (`ControlFreakLF` `< ~2.25 kHz` on `RL / RR`; `ControlFreakHF` `> ~2.25 kHz` on `FL / FR`) and per-band dynamic excursion/sibilance limiting downstream of `mvol`:
 
-### Thermal & Excursion Driver Protection (`SpeakerProtect` / `atsp` -> `Ramp` -> `CS4208`)
-- **Woofer Pair (`LF` / `RL, RR`):** Voice-coil thermal limit `115.0°C` (`w[42]`), driver resonance `f0 = 391.0 Hz` (`w[16]`), protection thresholds `5.5` (`w[14]`) / `76.0` (`w[18]`).
-- **Tweeter Pair (`HF` / `FL, FR`):** High-frequency protection thresholds `12.0` (`w[56]`) / `8.0` (`w[58]`), upper reference `5000.0 Hz` (`w[74]`).
+| Controller Pair | Active Role | Envelope Hold | Ratio Weighting | Dynamic Detector Curves |
+| :--- | :--- | ---: | ---: | :--- |
+| `ControlFreakLF` (`RL / RR`) | Woofer Pair (`< ~2.25 kHz`) | 0.0 ms | 1.00 | 18 sub-band dynamic cells (`20.0 ms` attack, `0.10 ms` release) |
+| `ControlFreakHF` (`FL / FR`) | Tweeter Pair (`> ~2.25 kHz`) | 29.0 ms | 0.50 | Identical 18 sub-band curves with HF sibilance/breakup hold |
+
+### Thermal & Excursion Driver Protection (`SpeakerProtect` / `atsp` → `Ramp` → `CS4208`)
+Final hardware protection stage modeling voice-coil temperature and cone excursion ahead of the `Ramp` block and Cirrus Logic `CS4208` output:
+
+| Driver Pair | Active Role | Voice-Coil Thermal Limit | Primary Resonance (`f0`) | Upper Reference / Protection Ceilings |
+| :--- | :--- | ---: | ---: | :--- |
+| `LF` (`RL / RR`) | Inner Woofers | 115.0 °C | 391.0 Hz | Dual excursion/thermal guard thresholds (`5.5` / `76.0`) |
+| `HF` (`FL / FR`) | Outer Tweeters | — | — | High-frequency protection thresholds (`12.0` / `8.0`) up to `5000.0 Hz` |
 
 ---
 
