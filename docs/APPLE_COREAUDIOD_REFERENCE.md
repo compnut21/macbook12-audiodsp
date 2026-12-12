@@ -24,15 +24,20 @@ All four physical transducers are identical full-range micro-drivers. macOS assi
 ## 2. Speaker Signal Chain (`builtin_speaker_out.dspg`)
 
 ```text
-Stereo Input (2ch: L, R)
-  └─► NFP -> Norm -> Tone1 -> VirtBass -> Tone2 -> VarEQ
-  └─► split -> leftGain / rightGain (`mvol`, `mmut`) -> leftBalance / rightBalance -> join
-  └─► Comp (4-Band Dynamic Compressor: 180.18 Hz | 1147.32 Hz | 6794.81 Hz)
-  └─► EQSplit (2ch -> 4ch: Ch0=L, Ch1=R, Ch2=L, Ch3=R) -> Tone3 (4ch Per-Driver EQ)
+App Stereo Input (2ch: L, R)
+  └─► NFP (NonFiniteProtection — NaN / Inf & DC Safety Guard)
+  └─► Norm (Loudness Normalizer — 55.0 Hz Detector HPF, -12.0 dB Target, 3.0:1 Leveling, 5.56 / 100 ms)
+  └─► Tone1 (Pre-Volume Sub-Bass Low-Pass — 55.0 Hz, Q = 1.000)
+  └─► VirtBass (Virtual Bass Harmonic Exciter — 95.03 Hz -> 179.16 Hz Harmonics)
+  └─► Tone2 (Post-Volume 6-Band Global Loudness Contour EQ)
+  └─► VarEQ (Volume-Variable Dynamic EQ @ 6.2%, 31.2%, 56.2%, 81.2% Anchors)
+  └─► Master Volume (`mvol`, `mmut`) & Left/Right Balance (`leftGain` / `rightGain`)
+  └─► Comp (4-Band LR4 Dynamic Compressor — 180.18 Hz | 1147.32 Hz | 6794.81 Hz)
+  └─► EQSplit (2ch -> 4ch: Ch0=L, Ch1=R, Ch2=L, Ch3=R) -> Tone3 (4ch Per-Driver Cavity EQ)
   └─► toneSplit -> Virtual 2-Way Pair Routing:
-        ├─► Virtual Woofer Pair (LW = Ch2, RW = Ch3) -> Buzz -> ControlFreakLF ──┐
-        └─► Virtual Tweeter Pair (LT = Ch0, RT = Ch1) -> Delay (0.145 ms) -> ControlFreakHF ─┴─► freakJoin
-  └─► SpeakerProtect (4ch) -> Ramp -> CS4208 Hardware Output
+        ├─► Inner Woofer Pair (LW = Ch2, RW = Ch3) -> Buzz (22.4 ms, 7.57:1) -> ControlFreakLF ──┐
+        └─► Outer Tweeter Pair (LT = Ch0, RT = Ch1) -> Delay (0.104 / 0.145 ms) -> ControlFreakHF ─┴─► freakJoin
+  └─► SpeakerProtect (4ch Thermal & Excursion Guard) -> Ramp -> CS4208 Hardware Output (FL, RL, RR, FR)
 ```
 
 ### Graph & Spatial Status Notes
