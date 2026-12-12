@@ -31,7 +31,7 @@ Stereo Input (2ch: L, R)
 
 ### Graph & AudioUnit Notes
 - **Stereo / Spatial Processing:** Crosstalk cancellation (`box XTC` / `aufx axtc`) is commented out in `builtin_speaker_out.dspg`, and `AU/aid22-aumx-3dem-appl.aupreset` (Spatial Audio mixer) is not wired into the speaker graph. `builtin_speaker_out_general.austrip`, `_general_0.austrip`, and `_general_3.austrip` are byte-for-byte identical.
-- **`ControlFreakLF` & `ControlFreakHF` (`cfrk`):** Per-pair dynamic band-energy controllers (`LF` on `RL/RR`, `HF` on `FL/FR`). Both 1,748-byte presets share identical dynamic detector/limiter curves (`w[12]=10.0`, `w[14]=20.0`, `w[16]=0.50`, `w[20]=100.0`, `w[22]=1500.0`, `w[24]=8000.0`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
+- **`ControlFreakLF` & `ControlFreakHF` (`cfrk`):** Per-pair dynamic band-energy controllers (`LF` on `RL/RR`, `HF` on `FL/FR`). Both 1,748-byte presets share identical dynamic detector/limiter curves (`w[12]=20.0`, `w[14]=0.10`, followed by 18 sub-band cells of `3.0 / 10.0 / 0.50`) and differ only in two envelope weighting parameters (`word[10]: LF=0.0, HF=0.0290`; `word[18]: LF=1.0, HF=0.5000`).
 - **`Norm` (`ldnm`):** Target `-12.0 dB`, Ratio `3.0:1`, Attack `5.56 ms`, Release `100.0 ms`, Max Gain `10.0 dB`, Detector HPF `55.0 Hz`, Floor `-20.0 dB`.
 
 ---
