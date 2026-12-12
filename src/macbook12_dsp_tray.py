@@ -335,7 +335,7 @@ class DspController(QObject):
         lim_on = dyn_on and bool(self.config.get("mic_lim_enabled", True))
         lvl_thr = float(self.config.get("mic_lvl_thr", -20.0))
         pk_thr = float(self.config.get("mic_pk_thr", -12.0))
-        pl_sc = 120.0 if self.config.get("mic_plosive_sc", True) else 20.0
+        pl_sc = 130.0 if self.config.get("mic_plosive_sc", True) else 20.0
         sib_sc = 6.0 if self.config.get("mic_sib_sc", True) else 0.0
         pre_lin = 10.0 ** (max(0.0, float(self.config.get("mic_pre_db", 0.0))) / 20.0)
         out_lin = 10.0 ** (max(0.0, float(self.config.get("mic_gain_db", 0.0))) / 20.0)
@@ -344,7 +344,7 @@ class DspController(QObject):
             f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
             f'"mic_tm_lo:Gain" {3.0 if tm_lo else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_hi else 0.0:.2f} '
             f'"mic_eq_lo:Freq" {flo:.1f} "mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Freq" {fmid:.1f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Freq" {fhi:.1f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
-            f'"mic_lvl_sc:Freq" {pl_sc:.1f} "mic_pk_sc:Gain" {sib_sc:.1f} "mbv_c1:Threshold level (dB)" {lvl_thr:.1f} "mbv_c2:Threshold level (dB)" {lvl_thr:.1f} "mbv_c3:Threshold level (dB)" {lvl_thr - 2.0:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
+            f'"mic_lvl_sc1:Freq" {pl_sc:.1f} "mic_lvl_sc2:Freq" {pl_sc:.1f} "mic_pk_sc:Gain" {sib_sc:.1f} "mbv_c1:Threshold level (dB)" {lvl_thr:.1f} "mbv_c2:Threshold level (dB)" {lvl_thr:.1f} "mbv_c3:Threshold level (dB)" {lvl_thr - 2.0:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
             f'"mic_lmix:Gain 1" {0.0 if lvl_on else 1.0:.1f} "mic_lmix:Gain 2" {1.0 if lvl_on else 0.0:.1f} '
             f'"mic_pmix:Gain 1" {0.0 if lim_on else 1.0:.1f} "mic_pmix:Gain 2" {1.0 if lim_on else 0.0:.1f} '
             f'"mic_gain:Gain 1" {out_lin:.4f}'
@@ -882,18 +882,24 @@ class ControlWindow(QDialog):
         rm = QVBoxLayout(); rm.setSpacing(8)
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
-        r_dl = QHBoxLayout(); r_dl.setSpacing(10)
+        r_stages = QHBoxLayout(); r_stages.setSpacing(12)
+
+        st1 = QVBoxLayout(); st1.setSpacing(4)
+        r_s1 = QHBoxLayout(); r_s1.setSpacing(8)
         self.cb_mlvl = QCheckBox("Multiband AGC"); self.cb_mlvl.toggled.connect(lambda c: self._set("mic_lvl_enabled", c))
         self.cb_mplos = QCheckBox("Subsonic SC"); self.cb_mplos.toggled.connect(lambda c: self._set("mic_plosive_sc", c))
-        self.cb_mlim = QCheckBox("Peak Limiter"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
         self.cb_msib = QCheckBox("HF De-Esser"); self.cb_msib.toggled.connect(lambda c: self._set("mic_sib_sc", c))
-        for w in (self.cb_mlvl, self.cb_mplos, self.cb_mlim, self.cb_msib): r_dl.addWidget(w)
-        r_dl.addStretch(); rm.addLayout(r_dl)
+        r_s1.addWidget(self.cb_mlvl); r_s1.addWidget(self.cb_mplos); r_s1.addWidget(self.cb_msib); r_s1.addStretch()
+        st1.addLayout(r_s1)
+        self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(st1, "AGC Threshold", -30, -6, 1.0, "mic_lvl_thr", marks=((-30, "-30"), (-24, "-24"), (-18, "-18"), (-12, "-12"), (-6, "-6dB")), step=6)
 
-        r_thr = QHBoxLayout(); r_thr.setSpacing(14)
-        c_lthr = QVBoxLayout(); self.lbl_mlvl_thr, self.sl_mlvl_thr = self._slider(c_lthr, "3-Band Threshold", -30, -6, 1.0, "mic_lvl_thr", marks=((-30, "-30"), (-24, "-24"), (-18, "-18"), (-12, "-12"), (-6, "-6dB")), step=6)
-        c_pthr = QVBoxLayout(); self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(c_pthr, "Limiter Ceiling", -20, -2, 1.0, "mic_pk_thr", marks=((-20, "-20"), (-14, "-14"), (-8, "-8"), (-2, "-2dB")), step=6)
-        r_thr.addLayout(c_lthr, 1); r_thr.addLayout(c_pthr, 1); rm.addLayout(r_thr)
+        st2 = QVBoxLayout(); st2.setSpacing(4)
+        self.cb_mlim = QCheckBox("Peak Limiter"); self.cb_mlim.toggled.connect(lambda c: self._set("mic_lim_enabled", c))
+        st2.addWidget(self.cb_mlim)
+        self.lbl_mpk_thr, self.sl_mpk_thr = self._slider(st2, "Limiter Ceiling", -20, -2, 1.0, "mic_pk_thr", marks=((-20, "-20"), (-14, "-14"), (-8, "-8"), (-2, "-2dB")), step=6)
+
+        r_stages.addLayout(st1, 3); r_stages.addWidget(_vline()); r_stages.addLayout(st2, 2)
+        rm.addLayout(r_stages)
 
         self.lbl_mgain, self.sl_mgain = self._slider(rm, "Output Gain", 0, 180, 0.1, "mic_gain_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18dB")), step=60)
         rm.addStretch(); cm.addLayout(lm, 2); cm.addWidget(_vline()); cm.addLayout(rm, 5)
@@ -1100,11 +1106,15 @@ class ControlWindow(QDialog):
         c = self.ctrl.config
         self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
         dyn_en = bool(c.get("mic_dyn_enabled", False))
-        for w in (self.cb_mlvl, self.cb_mplos, self.cb_mlim, self.cb_msib, self.sl_mlvl_thr, self.sl_mpk_thr): w.setEnabled(dyn_en)
+        agc_en = dyn_en and bool(c.get("mic_lvl_enabled", True))
+        lim_en = dyn_en and bool(c.get("mic_lim_enabled", True))
+        self.cb_mlvl.setEnabled(dyn_en); self.cb_mlim.setEnabled(dyn_en)
+        for w in (self.cb_mplos, self.cb_msib, self.lbl_mlvl_thr, self.sl_mlvl_thr): w.setEnabled(agc_en)
+        for w in (self.lbl_mpk_thr, self.sl_mpk_thr): w.setEnabled(lim_en)
         for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mdyn, dyn_en), (self.cb_mlvl, c.get("mic_lvl_enabled", True)), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, c.get("mic_lim_enabled", True)), (self.cb_msib, c.get("mic_sib_sc", True))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
-        self.lbl_mlvl_thr.setText(f"3-Band Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
+        self.lbl_mlvl_thr.setText(f"AGC Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
         self.lbl_mpk_thr.setText(f"Limiter Ceiling ({c.get('mic_pk_thr', -12.0):.0f} dB)")
         self.lbl_mpre.setText(f"Pre-Gain (+{c.get('mic_pre_db', 0.0):.1f} dB)")
         self.lbl_mgain.setText(f"Output Gain (+{c.get('mic_gain_db', 0.0):.1f} dB)")
