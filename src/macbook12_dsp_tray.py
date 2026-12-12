@@ -78,9 +78,9 @@ DEFAULT_CONFIG = {
     "mic_beam_mode": "Cardioid",
     "mic_hpf_enabled": True,
     "mic_tm_lo_en": True, "mic_tm_hi_en": True,
-    "mic_eq_lo": 0.0, "mic_eq_lo_q": 0.707,
-    "mic_eq_mid": 0.0, "mic_eq_mid_q": 1.400,
-    "mic_eq_hi": 0.0, "mic_eq_hi_q": 0.707,
+    "mic_eq_lo": 0.0, "mic_eq_lo_f": 160.0, "mic_eq_lo_q": 0.707,
+    "mic_eq_mid": 0.0, "mic_eq_mid_f": 3500.0, "mic_eq_mid_q": 1.400,
+    "mic_eq_hi": 0.0, "mic_eq_hi_f": 6800.0, "mic_eq_hi_q": 0.707,
     "mic_lvl_enabled": False,
     "mic_lim_enabled": False,
     "mic_drive_pct": 40.0,
@@ -320,9 +320,9 @@ class DspController(QObject):
         hpf = 80.0 if self.config.get("mic_hpf_enabled", True) else 20.0
         tm_lo = bool(self.config.get("mic_tm_lo_en", self.config.get("mic_tonemeister", True)))
         tm_hi = bool(self.config.get("mic_tm_hi_en", self.config.get("mic_tonemeister", True)))
-        elo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_q", 0.707))
-        emid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_q", 1.400))
-        ehi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_q", 0.707))
+        elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), float(self.config.get("mic_eq_lo_q", 0.707))
+        emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3500.0)), float(self.config.get("mic_eq_mid_q", 1.400))
+        ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 6800.0)), float(self.config.get("mic_eq_hi_q", 0.707))
         lvl_on = bool(self.config.get("mic_lvl_enabled", False))
         lim_on = bool(self.config.get("mic_lim_enabled", False))
         drv = max(0.0, min(100.0, float(self.config.get("mic_drive_pct", 40.0)))) / 100.0
@@ -333,7 +333,7 @@ class DspController(QObject):
             f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} '
             f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
             f'"mic_tm_lo:Gain" {3.0 if tm_lo else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_hi else 0.0:.2f} '
-            f'"mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
+            f'"mic_eq_lo:Freq" {flo:.1f} "mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Freq" {fmid:.1f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Freq" {fhi:.1f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
             f'"mic_lvl:Threshold level (dB)" {lvl_thr:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
             f'"mic_lmix:Gain 1" {0.0 if lvl_on else 1.0:.1f} "mic_lmix:Gain 2" {1.0 if lvl_on else 0.0:.1f} '
             f'"mic_pmix:Gain 1" {0.0 if lim_on else 1.0:.1f} "mic_pmix:Gain 2" {1.0 if lim_on else 0.0:.1f} '
@@ -626,42 +626,64 @@ class MicMeter(QWidget):
         p.drawText(w + 4, 0, 44, self.height(), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{self.db:.0f} dB")
 
 class MicCanvas(QWidget):
-    def __init__(self, ctrl):
-        super().__init__()
-        self.ctrl = ctrl
-        self.setFixedHeight(108)
-
+    BANDS = (("mic_eq_lo_f", "mic_eq_lo", "mic_eq_lo_q", "#14b8a6", 160.0, 0.707),
+             ("mic_eq_mid_f", "mic_eq_mid", "mic_eq_mid_q", "#38bdf8", 3500.0, 1.400),
+             ("mic_eq_hi_f", "mic_eq_hi", "mic_eq_hi_q", "#f97316", 6800.0, 0.707))
+    def __init__(self, ctrl, on_change):
+        super().__init__(); self.ctrl, self.on_change, self.sel, self.drag = ctrl, on_change, 1, None
+        self.setFixedHeight(112)
+        self.setToolTip("Drag node: Frequency & Gain • Scroll wheel: Q bandwidth")
+    def _r(self): return 34, 8, self.width() - 42, self.height() - 26
+    def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(60.0, min(20000.0, f)) / 60.0) / _LOG_SPAN)
+    def _xf(self, x): l, _, w, _ = self._r(); return 60.0 * ((20000.0 / 60.0) ** max(0.0, min(1.0, (x - l) / max(1, w))))
+    def _dy(self, d): _, t, _, h = self._r(); return t + h * (0.5 - max(-18.0, min(18.0, d)) / 36.0)
+    def _yd(self, y): _, t, _, h = self._r(); return (0.5 - max(0.0, min(1.0, (y - t) / max(1, h)))) * 36.0
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            c = self.ctrl.config
+            best = min(range(3), key=lambda i: math.hypot(e.position().x() - self._fx(c.get(self.BANDS[i][0], self.BANDS[i][4])), e.position().y() - self._dy(c.get(self.BANDS[i][1], 0.0))))
+            if math.hypot(e.position().x() - self._fx(c.get(self.BANDS[best][0], self.BANDS[best][4])), e.position().y() - self._dy(c.get(self.BANDS[best][1], 0.0))) < 18:
+                self.sel = self.drag = best; self.update()
+    def mouseMoveEvent(self, e):
+        if self.drag is not None:
+            fk, gk, _, _, _, _ = self.BANDS[self.drag]
+            self.ctrl.config[fk] = round(self._xf(e.position().x()), 1)
+            self.ctrl.config[gk] = max(-6.0, min(6.0, round(self._yd(e.position().y()) * 4.0) / 4.0))
+            self.on_change(commit=True); self.update()
+    def mouseReleaseEvent(self, _): self.drag = None
+    def wheelEvent(self, e):
+        _, _, qk, _, _, qd = self.BANDS[self.sel]
+        self.ctrl.config[qk] = max(0.35, min(4.0, round(float(self.ctrl.config.get(qk, qd)) + (0.15 if e.angleDelta().y() > 0 else -0.15), 2)))
+        self.on_change(commit=True); self.update()
     def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        l, t, w, h = 34, 8, self.width() - 42, self.height() - 26
+        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); l, t, w, h = self._r()
         p.fillRect(self.rect(), QColor("#111318")); p.fillRect(l, t, w, h, QColor("#171a21")); p.setFont(QFont("Sans", 7))
         for f in (60, 150, 400, 1000, 3500, 8000, 20000):
-            x = int(l + w * (math.log10(f / 60.0) / _LOG_SPAN))
-            p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
+            x = int(self._fx(f)); p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
             p.setPen(QColor("#8b95a5")); p.drawText(x - 14, t + h + 4, 28, 13, Qt.AlignmentFlag.AlignCenter, f"{f//1000}k" if f >= 1000 else str(f))
         for db in (-12, 0, 12):
-            y = int(t + h * (0.5 - db / 36.0))
-            p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.2 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
+            y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.2 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
             p.setPen(QColor("#8b95a5")); p.drawText(2, y - 6, 28, 12, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
-        c = self.ctrl.config
-        hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
-        tm_lo = bool(c.get("mic_tm_lo_en", c.get("mic_tonemeister", True)))
-        tm_hi = bool(c.get("mic_tm_hi_en", c.get("mic_tonemeister", True)))
-        elo, qlo = float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_lo_q", 0.707))
-        emid, qmid = float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_mid_q", 1.400))
-        ehi, qhi = float(c.get("mic_eq_hi", 0.0)), float(c.get("mic_eq_hi_q", 0.707))
+        c = self.ctrl.config; hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
+        tm_lo, tm_hi = bool(c.get("mic_tm_lo_en", True)), bool(c.get("mic_tm_hi_en", True))
+        flo, elo, qlo = float(c.get("mic_eq_lo_f", 160.0)), float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_lo_q", 0.707))
+        fmid, emid, qmid = float(c.get("mic_eq_mid_f", 3500.0)), float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_mid_q", 1.400))
+        fhi, ehi, qhi = float(c.get("mic_eq_hi_f", 6800.0)), float(c.get("mic_eq_hi", 0.0)), float(c.get("mic_eq_hi_q", 0.707))
         path = QPainterPath()
         for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-            db = (
-                _bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0)
-                + (_bq_db_trig("ls", c1, s1, c2, s2, 110.0, 0.707, 3.0) if tm_lo else 0.0) + (_bq_db_trig("pk", c1, s1, c2, s2, 18500.0, 1.410, -22.0) if tm_hi else 0.0)
-                + _bq_db_trig("ls", c1, s1, c2, s2, 160.0, qlo, elo)
-                + _bq_db_trig("pk", c1, s1, c2, s2, 3500.0, qmid, emid)
-                + _bq_db_trig("hs", c1, s1, c2, s2, 6800.0, qhi, ehi)
-            )
-            pt_xy = QPointF(l + w * u, t + h * (0.5 - max(-18.0, min(18.0, db)) / 36.0))
-            path.moveTo(pt_xy) if j == 0 else path.lineTo(pt_xy)
+            db = (_bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0)
+                  + (_bq_db_trig("ls", c1, s1, c2, s2, 110.0, 0.707, 3.0) if tm_lo else 0.0)
+                  + (_bq_db_trig("pk", c1, s1, c2, s2, 18500.0, 1.410, -22.0) if tm_hi else 0.0)
+                  + _bq_db_trig("ls", c1, s1, c2, s2, flo, qlo, elo) + _bq_db_trig("pk", c1, s1, c2, s2, fmid, qmid, emid) + _bq_db_trig("hs", c1, s1, c2, s2, fhi, qhi, ehi))
+            pt_xy = QPointF(l + w * u, self._dy(db)); path.moveTo(pt_xy) if j == 0 else path.lineTo(pt_xy)
         p.setPen(QPen(QColor("#38bdf8"), 2.0)); p.drawPath(path)
+        vals = ((flo, elo, qlo), (fmid, emid, qmid), (fhi, ehi, qhi))
+        for i, (_, _, _, col, _, _) in enumerate(self.BANDS):
+            fi, gi, _ = vals[i]; x, y, r = self._fx(fi), self._dy(gi), (8 if i == self.sel else 6)
+            p.setBrush(QColor(col)); p.setPen(QPen(QColor("#ffffff" if i == self.sel else "#111318"), 1.5)); p.drawEllipse(QPointF(x, y), r, r)
+            p.setPen(QColor("#111318")); p.setFont(QFont("Sans", 6, QFont.Weight.Bold)); p.drawText(int(x - r), int(y - r), r * 2, r * 2, Qt.AlignmentFlag.AlignCenter, str(i + 1))
+        sf, sg, sq = vals[self.sel]; ftxt = f"{sf/1000:.1f}kHz" if sf >= 1000 else f"{int(sf)}Hz"
+        p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • Q {sq:.2f}")
 
 class ControlWindow(QDialog):
     def __init__(self, ctrl, on_sync):
@@ -778,12 +800,12 @@ class ControlWindow(QDialog):
         lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi); lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8); rm.addWidget(_hdr("Studio Channel Strip"))
-        self.mic_canvas = MicCanvas(self.ctrl); rm.addWidget(self.mic_canvas)
+        self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
         self.mic_meter = MicMeter(); rm.addWidget(self.mic_meter)
         strip = QHBoxLayout(); strip.setSpacing(14)
 
         faders = QHBoxLayout(); faders.setSpacing(10)
-        self.mic_eq_lbls, self.mic_eq_sls = {}, {}
+        self.mic_eq_lbls, self.mic_eq_sls, self.mic_eq_flbls = {}, {}, {}
         for key, qkey, title in (("mic_eq_lo", "mic_eq_lo_q", "160 Hz"), ("mic_eq_mid", "mic_eq_mid_q", "3.5 kHz"), ("mic_eq_hi", "mic_eq_hi_q", "6.8 kHz")):
             col = QVBoxLayout(); col.setSpacing(2)
             vl = QLabel("0.0dB"); vl.setStyleSheet("font-size: 10px;")
@@ -792,7 +814,7 @@ class ControlWindow(QDialog):
             sl.valueChanged.connect(lambda v, k=key: self._set(k, v * 0.1))
             nl = QLabel(title); nl.setStyleSheet("font-size: 10px; font-weight: 600;")
             col.addWidget(vl, 0, Qt.AlignmentFlag.AlignHCenter); col.addWidget(sl, 1, Qt.AlignmentFlag.AlignHCenter); col.addWidget(nl, 0, Qt.AlignmentFlag.AlignHCenter)
-            faders.addLayout(col); self.mic_eq_lbls[key] = vl; self.mic_eq_sls[key] = sl
+            faders.addLayout(col); self.mic_eq_lbls[key] = vl; self.mic_eq_sls[key] = sl; self.mic_eq_flbls[key] = nl
         strip.addLayout(faders, 1); strip.addWidget(_vline())
 
         dyn = QVBoxLayout(); dyn.setSpacing(6)
@@ -867,7 +889,7 @@ class ControlWindow(QDialog):
         self._meter_stop.clear()
         def _run():
             src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
-            p = subprocess.Popen(["pw-record", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            p = subprocess.Popen(["parec", f"--device={src}", "--format=s16le", "--rate=16000", "--channels=1"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self._meter_proc = p
             try:
                 while not self._meter_stop.is_set():
@@ -937,7 +959,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_drive_pct", 40.0), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3500.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 6800.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_drive_pct", 40.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
@@ -988,9 +1010,10 @@ class ControlWindow(QDialog):
         for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mlvl, c.get("mic_lvl_enabled", False)), (self.cb_mlim, c.get("mic_lim_enabled", False))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
-        for k in ("mic_eq_lo", "mic_eq_mid", "mic_eq_hi"):
-            val = float(c.get(k, 0.0))
+        for k, fk, df in (("mic_eq_lo", "mic_eq_lo_f", 160.0), ("mic_eq_mid", "mic_eq_mid_f", 3500.0), ("mic_eq_hi", "mic_eq_hi_f", 6800.0)):
+            val, fv = float(c.get(k, 0.0)), float(c.get(fk, df))
             self.mic_eq_lbls[k].setText(f"{val:+.1f}dB")
+            self.mic_eq_flbls[k].setText(f"{fv/1000:.1f}kHz" if fv >= 1000 else f"{int(fv)}Hz")
             self.mic_eq_sls[k].blockSignals(True); self.mic_eq_sls[k].setValue(int(round(val * 10))); self.mic_eq_sls[k].blockSignals(False)
         self.lbl_mdrv.setText(f"Drive / Squeeze ({c.get('mic_drive_pct', 40.0):.0f}%)")
         self.lbl_mgain.setText(f"Output Boost (+{c.get('mic_gain_db', 0.0):.1f} dB)")
