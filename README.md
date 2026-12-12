@@ -49,7 +49,7 @@ For the complete decoded Apple CoreAudio filter tables (`Tone1`–`Tone3`, `VarE
 
 ## Requirements & Dependencies
 
-1. **Hardware & Kernel Driver:** 12-inch Retina MacBook (`MacBook8,1` / `9,1` / `10,1`) with the 4-channel CS4208 audio driver: [leifliddy/macbook12-audio-driver](https://github.com).
+1. **Hardware & Kernel Driver:** 12-inch Retina MacBook (`MacBook8,1` / `9,1` / `10,1`) with the 4-channel CS4208 audio driver: [leifliddy/macbook12-audio-driver](https://github.com/leifliddy/macbook12-audio-driver).
 2. **Audio & UI Stack:** PipeWire `1.0.0+`, WirePlumber `0.5.0+`, SWH LADSPA plugins (`sc4_1882`, `sc4m_1916`, `harmonic_gen_1220`, `fast_lookahead_limiter_1913`), PyQt6, `pactl`, and `pw-cli`.
 
 - **Fedora / Ultramarine:** `sudo dnf install python3-pyqt6 ladspa-swh-plugins pipewire-utils pulseaudio-utils`
