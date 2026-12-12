@@ -15,7 +15,7 @@ from pathlib import Path
 from PyQt6.QtCore import QObject, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QIcon
 from PyQt6.QtWidgets import (
-    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame,
+    QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDoubleSpinBox, QFrame,
     QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton, QRadioButton,
     QSlider, QStackedWidget, QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
 )
@@ -33,7 +33,20 @@ CONFIG_DIR = Path.home() / ".config" / "macbook12-dsp"
 CONFIG_FILE = CONFIG_DIR / "config.json"
 ICON_DIR = Path.home() / ".local" / "share" / "macbook12-dsp" / "assets"
 
-ISO_FREQS = [125, 250, 500, 1000, 2000, 4000, 8000, 16000]
+# Apple Tone2 6-band parametric slots (t2_1..6) & ascending display order
+TONE2_APPLE = [
+    [3119.27,  1.190,  2.12],
+    [148.99,   2.039, -2.03],
+    [411.17,   2.000,  2.50],
+    [298.96,   2.275, -3.24],
+    [13351.23, 3.244, -2.00],
+    [8320.31,  2.647, -1.50],
+]
+TONE2_DISPLAY_ORDER = [1, 3, 2, 0, 5, 4]  # Sorted low -> high: 149, 299, 411, 3119, 8320, 13351 Hz
+
+def _t2_with_gains(gains):
+    return [[TONE2_APPLE[i][0], TONE2_APPLE[i][1], gains[i]] for i in range(6)]
+
 STATIC_PROFILES = ["Apple-Like", "Music", "Movie", "Broadcast", "Workstation"]
 ALL_PROFILES = STATIC_PROFILES + ["User 1", "User 2"]
 
@@ -41,30 +54,32 @@ PRESETS = {
     "Apple-Like": {
         "vareq_enabled": True, "width_enabled": False, "width_db": 3.0,
         "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
-        "virtbass_pct": 75.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
+        "virtbass_pct": 75.0, "dialogue_db": 0.0, "air_db": 0.0,
+        "tone2_bands": [list(b) for b in TONE2_APPLE],
     },
     "Music": {
         "vareq_enabled": True, "width_enabled": True, "width_db": 4.5,
         "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": False,
         "virtbass_pct": 85.0, "dialogue_db": 0.0, "air_db": 1.0,
-        "iso_gains": [1.0, 0.5, 0.0, 0.0, 0.0, 0.5, 1.0, 0.5],
+        "tone2_bands": _t2_with_gains([2.50, -1.00, 2.50, -2.75, -1.50, -0.50]),
     },
     "Movie": {
         "vareq_enabled": True, "width_enabled": True, "width_db": 5.5,
         "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True,
         "virtbass_pct": 65.0, "dialogue_db": 2.0, "air_db": 0.5,
-        "iso_gains": [1.5, 0.0, -0.5, 0.0, 1.0, 1.5, 0.5, 0.0],
+        "tone2_bands": _t2_with_gains([3.20, -1.00, 2.00, -3.00, -1.50, -1.00]),
     },
     "Broadcast": {
         "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
         "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
         "virtbass_pct": 25.0, "dialogue_db": 2.0, "air_db": 0.5,
-        "iso_gains": [-1.5, -0.5, 0.0, 0.5, 1.5, 1.0, 0.0, -0.5],
+        "tone2_bands": _t2_with_gains([3.00, -3.50, 1.50, -2.50, -2.50, -1.50]),
     },
     "Workstation": {
         "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
         "comp_enabled": False, "comp_mode": "Normal", "norm_enabled": False,
-        "virtbass_pct": 0.0, "dialogue_db": 0.0, "air_db": 0.0, "iso_gains": [0.0] * 8,
+        "virtbass_pct": 0.0, "dialogue_db": 0.0, "air_db": 0.0,
+        "tone2_bands": _t2_with_gains([0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
     },
 }
 
@@ -178,7 +193,7 @@ class DspController(QObject):
         src = PRESETS.get(name) or self.config["user_profiles"].get(name)
         if src:
             for k, v in src.items():
-                self.config[k] = list(v) if isinstance(v, list) else v
+                self.config[k] = [list(x) if isinstance(x, list) else x for x in v] if isinstance(v, list) else v
         self.save_config()
         self.sync(force_routing=False)
 
@@ -186,7 +201,7 @@ class DspController(QObject):
         slot = self.config["active_profile"]
         if slot in ("User 1", "User 2"):
             self.config["user_profiles"][slot] = {
-                k: (list(self.config[k]) if isinstance(self.config[k], list) else self.config[k])
+                k: ([list(x) if isinstance(x, list) else x for x in self.config[k]] if isinstance(self.config[k], list) else self.config[k])
                 for k in PRESETS["Apple-Like"]
             }
             self.save_config()
@@ -268,8 +283,11 @@ class DspController(QObject):
             f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
             f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
         ]
-        for idx, g in enumerate(self.config["iso_gains"], start=1):
-            parts.append(f'"iso{idx}_L:Gain" {g:.2f} "iso{idx}_R:Gain" {g:.2f}')
+        for idx, (freq, q_val, gain) in enumerate(self.config["tone2_bands"], start=1):
+            parts.append(
+                f'"t2_{idx}_L:Freq" {freq:.2f} "t2_{idx}_L:Q" {q_val:.3f} "t2_{idx}_L:Gain" {gain:.2f} '
+                f'"t2_{idx}_R:Freq" {freq:.2f} "t2_{idx}_R:Q" {q_val:.3f} "t2_{idx}_R:Gain" {gain:.2f}'
+            )
 
         param_str = " ".join(parts)
         if param_str == self._last_param_str:
@@ -475,30 +493,39 @@ class ControlWindow(QDialog):
         self.tabs.addTab(t3, "Effects")
 
         t4 = QWidget(); h4 = QHBoxLayout(t4); h4.setContentsMargins(12, 12, 12, 12); h4.setSpacing(16)
-        cols4 = QHBoxLayout(); cols4.setSpacing(6)
-        self.iso_val_lbls, self.iso_sls = [], []
-        for idx, hz in enumerate(ISO_FREQS):
+        cols4 = QHBoxLayout(); cols4.setSpacing(8)
+        self.t2_val_lbls, self.t2_sls, self.t2_freq_sp, self.t2_q_sp = {}, {}, {}, {}
+        for slot in TONE2_DISPLAY_ORDER:
+            freq, q_val, gain = TONE2_APPLE[slot]
             col = QVBoxLayout(); col.setSpacing(4); col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
-            vl = QLabel("0.0"); vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            sl = ClickSlider(Qt.Orientation.Vertical); sl.setRange(-12, 12); sl.setValue(0)
-            sl.setMinimumHeight(150); sl.setMinimumWidth(34)
-            sl.setTickPosition(QSlider.TickPosition.TicksBothSides); sl.setTickInterval(4)
-            sl.valueChanged.connect(lambda v, i=idx: self._set_iso(i, v * 0.5))
-            fl = QLabel(f"{hz // 1000}k" if hz >= 1000 else f"{hz}"); fl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            col.addWidget(vl); col.addWidget(sl, 1, Qt.AlignmentFlag.AlignHCenter); col.addWidget(fl)
-            cols4.addLayout(col, 1)
-            self.iso_val_lbls.append(vl); self.iso_sls.append(sl)
+            vl = QLabel(f"{gain:+.2f}"); vl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            sl = ClickSlider(Qt.Orientation.Vertical); sl.setRange(-24, 24); sl.setValue(int(round(gain * 4)))
+            sl.setMinimumHeight(130); sl.setMinimumWidth(34)
+            sl.setTickPosition(QSlider.TickPosition.TicksBothSides); sl.setTickInterval(8)
+            sl.valueChanged.connect(lambda v, s=slot: self._set_t2(s, 2, v * 0.25))
 
-        side4 = QVBoxLayout(); side4.setSpacing(8); side4.addWidget(_hdr("EQ Utilities"))
+            fsp = QDoubleSpinBox(); fsp.setRange(20.0, 20000.0); fsp.setDecimals(1); fsp.setSingleStep(10.0)
+            fsp.setSuffix(" Hz"); fsp.setFixedWidth(92); fsp.setValue(freq)
+            fsp.valueChanged.connect(lambda v, s=slot: self._set_t2(s, 0, v))
+
+            qsp = QDoubleSpinBox(); qsp.setRange(0.10, 10.00); qsp.setDecimals(2); qsp.setSingleStep(0.05)
+            qsp.setPrefix("Q "); qsp.setFixedWidth(92); qsp.setValue(q_val)
+            qsp.valueChanged.connect(lambda v, s=slot: self._set_t2(s, 1, v))
+
+            col.addWidget(vl); col.addWidget(sl, 1, Qt.AlignmentFlag.AlignHCenter); col.addWidget(fsp); col.addWidget(qsp)
+            cols4.addLayout(col, 1)
+            self.t2_val_lbls[slot] = vl; self.t2_sls[slot] = sl; self.t2_freq_sp[slot] = fsp; self.t2_q_sp[slot] = qsp
+
+        side4 = QVBoxLayout(); side4.setSpacing(8); side4.addWidget(_hdr("Tone2 Parametric EQ"))
         for btxt, fn in [
-            ("Flatten (0.0 dB)", self._flat_iso),
-            ("Smooth Curve", self._smooth_iso),
-            ("+1 dB Bass Shelf", lambda: self._shelf_iso([1.0, 1.0, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0])),
-            ("+1 dB Treble Shelf", lambda: self._shelf_iso([0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 1.0, 1.0])),
+            ("Apple Tone2 Default", self._apple_t2),
+            ("Flatten (0.0 dB)", self._flat_t2),
+            ("+1 dB Low Contour", lambda: self._shelf_t2([0.0, 1.0, 0.5, 0.5, 0.0, 0.0])),
+            ("+1 dB High Contour", lambda: self._shelf_t2([0.5, 0.0, 0.0, 0.0, 1.0, 1.0])),
         ]:
             b = QPushButton(btxt); b.clicked.connect(fn); side4.addWidget(b)
         side4.addStretch()
-        h4.addLayout(cols4, 3); h4.addWidget(_vline()); h4.addLayout(side4, 1)
+        h4.addLayout(cols4, 4); h4.addWidget(_vline()); h4.addLayout(side4, 1)
         self.tabs.addTab(t4, "Equalizer")
 
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
@@ -562,20 +589,22 @@ class ControlWindow(QDialog):
     def _set(self, key, val, routing=False):
         self.ctrl.config[key] = val; self.ctrl.save_config(); self.ctrl.sync(force_routing=routing); self.on_sync()
 
-    def _set_iso(self, idx, db):
-        self.ctrl.config["iso_gains"][idx] = db; self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+    def _set_t2(self, slot, field_idx, val):
+        self.ctrl.config["tone2_bands"][slot][field_idx] = round(float(val), 3)
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
-    def _flat_iso(self):
-        self.ctrl.config["iso_gains"] = [0.0] * 8; self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+    def _apple_t2(self):
+        self.ctrl.config["tone2_bands"] = [list(b) for b in TONE2_APPLE]
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
-    def _smooth_iso(self):
-        g = self.ctrl.config["iso_gains"]
-        sm = [round((0.25 * g[max(0, i-1)] + 0.5 * g[i] + 0.25 * g[min(7, i+1)]) * 2) / 2 for i in range(8)]
-        self.ctrl.config["iso_gains"] = sm; self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
+    def _flat_t2(self):
+        for b in self.ctrl.config["tone2_bands"]:
+            b[2] = 0.0
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
-    def _shelf_iso(self, deltas):
-        cur = self.ctrl.config["iso_gains"]
-        self.ctrl.config["iso_gains"] = [max(-6.0, min(6.0, round((cur[i] + deltas[i]) * 2) / 2)) for i in range(8)]
+    def _shelf_t2(self, deltas):
+        for i, d in enumerate(deltas):
+            self.ctrl.config["tone2_bands"][i][2] = max(-6.0, min(6.0, round((self.ctrl.config["tone2_bands"][i][2] + d) * 4) / 4))
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _on_profile(self, name):
@@ -612,10 +641,11 @@ class ControlWindow(QDialog):
                         (self.sl_air, int(round(c["air_db"] * 10)))]:
             sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
 
-        for i in range(len(ISO_FREQS)):
-            g = c["iso_gains"][i]
-            self.iso_val_lbls[i].setText(f"{g:+.1f}")
-            self.iso_sls[i].blockSignals(True); self.iso_sls[i].setValue(int(round(g * 2))); self.iso_sls[i].blockSignals(False)
+        for slot in TONE2_DISPLAY_ORDER:
+            freq, q_val, gain = c["tone2_bands"][slot]
+            self.t2_val_lbls[slot].setText(f"{gain:+.2f}")
+            for w, val in [(self.t2_sls[slot], int(round(gain * 4))), (self.t2_freq_sp[slot], freq), (self.t2_q_sp[slot], q_val)]:
+                w.blockSignals(True); w.setValue(val); w.blockSignals(False)
 
     def showEvent(self, event):
         super().showEvent(event)
