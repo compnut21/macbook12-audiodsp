@@ -57,8 +57,8 @@ PRESETS = {
     },
     "Broadcast": {
         "vareq_enabled": False, "width_enabled": False, "width_db": 0.0,
-        "comp_enabled": True, "comp_mode": "Midnight", "norm_enabled": True,
-        "virtbass_pct": 0.0, "dialogue_db": 2.5, "air_db": 0.0,
+        "comp_enabled": True, "comp_mode": "Normal", "norm_enabled": True,
+        "virtbass_pct": 25.0, "dialogue_db": 2.0, "air_db": 0.5,
         "iso_gains": [-1.5, -0.5, 0.0, 0.5, 1.5, 1.0, 0.0, -0.5],
     },
     "Workstation": {
@@ -239,10 +239,10 @@ class DspController(QObject):
         comp_on = bool(self.config.get("comp_enabled", True))
         is_mid = self.config.get("comp_mode") == "Midnight"
         mb_specs = [
-            ("mb1_sc4", -36.0 if is_mid else max(-40.0, min(0.0, -22.46 - vol_db)), 8.0 if is_mid else 3.4, 5.5 if is_mid else 3.0),
-            ("mb2_sc4", -36.0 if is_mid else max(-40.0, min(0.0, -15.88 - vol_db)), 7.0 if is_mid else 2.8, 6.0 if is_mid else 0.0),
-            ("mb3_sc4", -38.0 if is_mid else max(-40.0, min(0.0, -15.04 - vol_db)), 7.5 if is_mid else 1.6, 7.5 if is_mid else 1.1),
-            ("mb4_sc4", -35.0 if is_mid else max(-40.0, min(0.0, -15.13 - vol_db)), 6.0 if is_mid else 1.8, 5.0 if is_mid else 1.0),
+            ("mb1_sc4", -24.0 if is_mid else max(-40.0, min(0.0, -22.46 - vol_db)), 4.0 if is_mid else 3.4, 3.5 if is_mid else 3.0),
+            ("mb2_sc4", -22.0 if is_mid else max(-40.0, min(0.0, -15.88 - vol_db)), 3.5 if is_mid else 2.8, 3.0 if is_mid else 0.0),
+            ("mb3_sc4", -22.0 if is_mid else max(-40.0, min(0.0, -15.04 - vol_db)), 3.5 if is_mid else 1.6, 3.5 if is_mid else 1.1),
+            ("mb4_sc4", -22.0 if is_mid else max(-40.0, min(0.0, -15.13 - vol_db)), 3.0 if is_mid else 1.8, 2.5 if is_mid else 1.0),
         ]
         mb_params = " ".join(
             f'"{n}:Threshold level (dB)" {thr:.2f} "{n}:Ratio (1:n)" {rat:.2f} "{n}:Makeup gain (dB)" {mk:.2f}'
