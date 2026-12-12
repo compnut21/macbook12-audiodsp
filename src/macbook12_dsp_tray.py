@@ -913,13 +913,13 @@ class ControlWindow(QDialog):
         def _run():
             src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
             p = subprocess.Popen(
-                ["pw-cat", "--record", "--raw", "--latency", "16ms", "--target", src, "--format", "s16", "--rate", "16000", "--channels", "1", "-"],
+                ["pw-cat", "--record", "--raw", "--latency", "16ms", "--target", src, "--format", "s16", "--rate", "44100", "--channels", "1", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
             )
             self._meter_proc = p
             try:
                 while not self._meter_stop.is_set():
-                    buf = p.stdout.read(512)
+                    buf = p.stdout.read(1470)
                     if not buf:
                         break
                     arr = array("h"); arr.frombytes(buf[:len(buf) & ~1])
