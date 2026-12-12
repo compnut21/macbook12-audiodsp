@@ -157,8 +157,8 @@ class DspController(QObject):
                 raw = json.loads(CONFIG_FILE.read_text())
                 for k, v in raw.items():
                     if k in cfg and k != "user_profiles":
-                        if k == "tone2_bands" and isinstance(v, list) and len(v) == 6:
-                            v = v + [list(TONE2_APPLE[6]), list(TONE2_APPLE[7])]
+                        if k == "tone2_bands" and isinstance(v, list) and (len(v) != 8 or abs(v[0][0] - 3119.27) < 5.0):
+                            v = [list(b) for b in TONE2_APPLE]
                         cfg[k] = v
                 if isinstance(raw.get("user_profiles"), dict):
                     for slot in ("User 1", "User 2"):
@@ -420,7 +420,7 @@ def _bq_db(kind, f, f0, q, g, fs=44100.0):
     if kind == "pk": b0, b1, b2, a0, a1, a2 = 1 + al * A, -2 * cw, 1 - al * A, 1 + al / A, -2 * cw, 1 - al / A
     elif kind == "hp": b0, b1, b2, a0, a1, a2 = (1 + cw) / 2, -(1 + cw), (1 + cw) / 2, 1 + al, -2 * cw, 1 - al
     else:
-        sq = 2.0 * math.sqrt(A) * al; s = -1.0 if kind == "ls" else 1.0
+        sq = 2.0 * math.sqrt(A) * al; s = 1.0 if kind == "ls" else -1.0
         b0 = A * ((A + 1) + s * (A - 1) * cw + sq); b1 = -2.0 * s * A * ((A - 1) + s * (A + 1) * cw); b2 = A * ((A + 1) + s * (A - 1) * cw - sq)
         a0 = (A + 1) - s * (A - 1) * cw + sq; a1 = 2.0 * s * ((A - 1) - s * (A + 1) * cw); a2 = (A + 1) - s * (A - 1) * cw - sq
     w = 2.0 * math.pi * f / fs; c1, s1, c2, s2 = math.cos(w), math.sin(w), math.cos(2.0 * w), math.sin(2.0 * w)
