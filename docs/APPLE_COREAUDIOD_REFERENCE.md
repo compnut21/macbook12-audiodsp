@@ -71,7 +71,7 @@ Decoded from `VarEQ` (`vrq2`, 8 bands per volume anchor):
 | 4 | Peaking (Bell) | 298.96 | 2.275 | -3.24 |
 | 5 | Peaking (Bell) | 13351.23 | 3.244 | -2.00 |
 | 6 | Peaking (Bell) | 8320.31 | 2.647 | -1.50 |
-| ~~7–12~~ | ~~Peaking *(Disabled `en=0`)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28~~ |
+| ~~7–12~~ | ~~Peaking *(Disabled)*~~ | ~~260 / 1007 / 770 / 7049 / 787 / 9296~~ | ~~0.10–1155~~ | ~~-2.50 to +3.28~~ |
 
 ### Per-Channel Driver Corrective EQ (`Tone3`)
 Each slot targets a specific speaker channel (`FL (Ch0)`, `FR (Ch1)`, `RL (Ch2)`, `RR (Ch3)`, or `All 4 Channels`). Left and right enclosures use distinct corrective curves to compensate for asymmetric internal chassis volumes (logic board vs. battery placement):
@@ -91,7 +91,7 @@ Each slot targets a specific speaker channel (`FL (Ch0)`, `FR (Ch1)`, `RL (Ch2)`
 | 13 | `RR (Ch3)` | Peaking (Bell) | 2000.00 | 1.640 | -11.30 |
 | 14 | `RR (Ch3)` | Peaking (Bell) | 437.00 | 1.220 | +6.17 |
 | 15 | `RR (Ch3)` | Peaking (Bell) | 120.00 | 2.200 | -1.45 |
-| ~~16~~ | ~~`RL / RR (Ch2, Ch3, Disabled)`~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
+| ~~16~~ | ~~`RL/RR (Ch2–3, Disabled)`~~ | ~~Peaking (Bell)~~ | ~~250.00~~ | ~~2.100~~ | ~~+3.06~~ |
 | 17 | `RR (Ch3)` | Peaking (Bell) | 1120.00 | 1.612 | +9.06 |
 | 18 | `RR (Ch3)` | Peaking (Bell) | 650.00 | 2.756 | -20.53 |
 | 19 | `RR (Ch3)` | Low-Pass | 2360.00 | 0.450 | +0.00 |
