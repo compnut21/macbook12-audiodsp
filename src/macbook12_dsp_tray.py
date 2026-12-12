@@ -321,7 +321,7 @@ class DspController(QObject):
         hpf = 80.0 if self.config.get("mic_hpf_enabled", True) else 20.0
         tm_lo = bool(self.config.get("mic_tm_lo_en", self.config.get("mic_tonemeister", True)))
         tm_hi = bool(self.config.get("mic_tm_hi_en", self.config.get("mic_tonemeister", True)))
-        elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), 0.707
+        elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), float(self.config.get("mic_eq_lo_q", 1.200))
         emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3500.0)), float(self.config.get("mic_eq_mid_q", 1.400))
         ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 6800.0)), 0.707
         lvl_on = bool(self.config.get("mic_lvl_enabled", False))
@@ -648,11 +648,11 @@ class MicCanvas(QWidget):
         if self.drag is not None:
             fk, gk, _, _, _, _ = self.BANDS[self.drag]
             self.ctrl.config[fk] = round(self._xf(e.position().x()), 1)
-            self.ctrl.config[gk] = max(-6.0, min(6.0, round(self._yd(e.position().y()) * 4.0) / 4.0))
+            self.ctrl.config[gk] = max(-12.0, min(12.0, round(self._yd(e.position().y()) * 4.0) / 4.0))
             self.on_change(commit=True); self.update()
     def mouseReleaseEvent(self, _): self.drag = None
     def wheelEvent(self, e):
-        if self.sel != 1:
+        if self.sel == 2:
             return
         _, _, qk, _, _, qd = self.BANDS[self.sel]
         self.ctrl.config[qk] = max(0.35, min(4.0, round(float(self.ctrl.config.get(qk, qd)) + (0.15 if e.angleDelta().y() > 0 else -0.15), 2)))
@@ -668,7 +668,7 @@ class MicCanvas(QWidget):
             p.setPen(QColor("#8b95a5")); p.drawText(2, y - 6, 28, 12, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
         c = self.ctrl.config; hpf = 80.0 if c.get("mic_hpf_enabled", True) else 20.0
         tm_lo, tm_hi = bool(c.get("mic_tm_lo_en", True)), bool(c.get("mic_tm_hi_en", True))
-        flo, elo, qlo = float(c.get("mic_eq_lo_f", 160.0)), float(c.get("mic_eq_lo", 0.0)), 0.707
+        flo, elo, qlo = float(c.get("mic_eq_lo_f", 160.0)), float(c.get("mic_eq_lo", 0.0)), float(c.get("mic_eq_lo_q", 1.200))
         fmid, emid, qmid = float(c.get("mic_eq_mid_f", 3500.0)), float(c.get("mic_eq_mid", 0.0)), float(c.get("mic_eq_mid_q", 1.400))
         fhi, ehi, qhi = float(c.get("mic_eq_hi_f", 6800.0)), float(c.get("mic_eq_hi", 0.0)), 0.707
         path = QPainterPath()
@@ -676,7 +676,7 @@ class MicCanvas(QWidget):
             db = (_bq_db_trig("hp", c1, s1, c2, s2, hpf, 0.707, 0.0)
                   + (_bq_db_trig("ls", c1, s1, c2, s2, 110.0, 0.707, 3.0) if tm_lo else 0.0)
                   + (_bq_db_trig("pk", c1, s1, c2, s2, 18500.0, 1.410, -22.0) if tm_hi else 0.0)
-                  + _bq_db_trig("ls", c1, s1, c2, s2, flo, qlo, elo) + _bq_db_trig("pk", c1, s1, c2, s2, fmid, qmid, emid) + _bq_db_trig("hs", c1, s1, c2, s2, fhi, qhi, ehi))
+                  + _bq_db_trig("pk", c1, s1, c2, s2, flo, qlo, elo) + _bq_db_trig("pk", c1, s1, c2, s2, fmid, qmid, emid) + _bq_db_trig("hs", c1, s1, c2, s2, fhi, qhi, ehi))
             pt_xy = QPointF(l + w * u, self._dy(db)); path.moveTo(pt_xy) if j == 0 else path.lineTo(pt_xy)
         p.setPen(QPen(QColor("#38bdf8"), 2.0)); p.drawPath(path)
         vals = ((flo, elo, qlo), (fmid, emid, qmid), (fhi, ehi, qhi))
@@ -685,7 +685,7 @@ class MicCanvas(QWidget):
             p.setBrush(QColor(col)); p.setPen(QPen(QColor("#ffffff" if i == self.sel else "#111318"), 1.5)); p.drawEllipse(QPointF(x, y), r, r)
             p.setPen(QColor("#111318")); p.setFont(QFont("Sans", 6, QFont.Weight.Bold)); p.drawText(int(x - r), int(y - r), r * 2, r * 2, Qt.AlignmentFlag.AlignCenter, str(i + 1))
         sf, sg, sq = vals[self.sel]; ftxt = f"{sf/1000:.1f}kHz" if sf >= 1000 else f"{int(sf)}Hz"
-        p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • {'Shelf' if self.sel != 1 else f'Q {sq:.2f}'}")
+        p.setPen(QColor("#cbd5e1")); p.setFont(QFont("Sans", 7)); p.drawText(l + w - 180, t + 2, 176, 13, Qt.AlignmentFlag.AlignRight, f"Band {self.sel+1}: {ftxt} • {sg:+.1f}dB • {'Shelf' if self.sel == 2 else f'Q {sq:.2f}'}")
 
 class ControlWindow(QDialog):
     def __init__(self, ctrl, on_sync):
