@@ -1,15 +1,16 @@
-## v0.3.1-dev (2026-12-11)
-
-### Fixed
-- **Sub-Harmonic Bass Excursion:** Raised sidechain upper bandpass to `190–330 Hz` (`-9.5 dBFS` limit, exponential `0.48` max blend) to eliminate mechanical excursion on heavy `50–65 Hz` sub-kicks.
-- **4-Channel Stereo Stage Widening:** Replaced decoupled matrix with Mid-preserving `800 Hz – 9,000 Hz` band-limited Side expansion (`100%` on outer `FL/FR` drivers, `25%` center anchor on inner `RL/RR` drivers).
-
-### Added
-- **Apple CoreAudio DSP Reference (`docs/APPLE_COREAUDIOD_REFERENCE.md`):** Decoded Apple's `AID13` / `AID18` / `AID22` 4-channel speaker and microphone AudioUnit parameter tables (`Tone2`, `Tone3`, `VarEQ`, `VirtBass`, `XTC`, `Comp`, `SpeakerProtect`).
-
 # Changelog
 
 All notable changes to macbook12-audiodsp are documented in this file.
+
+## v0.3.1 (2026-12-11)
+### Fixed
+- **Sub-Harmonic Bass Excursion:** Raised sidechain upper bandpass to `190–330 Hz` (`-9.5 dBFS` limit, exponential `0.48` max blend) to eliminate mechanical excursion on heavy `50–65 Hz` sub-kicks.
+
+### Changed
+- **Stereo Stage Widening UI:** Disabled/greyed out in the Control Window and tray menu (`Coming in v0.4.0`) pending the full 4-channel `D20`-inspired DSP rewrite.
+
+### Added
+- **Apple CoreAudio `D20` Reference (`docs/APPLE_COREAUDIOD_REFERENCE.md`):** Decoded 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1`) 4-channel speaker and dual-microphone AudioUnit parameter tables (`Tone2`, `Tone3`, `VarEQ`, `VirtBass`, `Comp`, `SpeakerProtect`).
 
 ## v0.3.0 (2026-12-11)
 ### Added
