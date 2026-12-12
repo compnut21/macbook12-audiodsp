@@ -490,18 +490,22 @@ class EqCanvas(QWidget):
             if abs(g) < 0.05 and di != self.sel_disp: continue
             path = QPainterPath()
             for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-                pt = QPointF(l + w * u, self._dy(_bq_db_trig("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), c1, s1, c2, s2, f0, q, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
+                q_eff = 0.707 if slot in (0, 7) else q
+                pt = QPointF(l + w * u, self._dy(_bq_db_trig("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), c1, s1, c2, s2, f0, q_eff, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
             c = QColor(EQ_COLORS[di]); c.setAlpha(165 if di == self.sel_disp else 65); p.setPen(QPen(c, 1.5)); p.drawPath(path)
         vp, tp, fp = QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(l, self._dy(0.0))
         for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-            t2 = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = l + w * u
+            t2 = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, 0.707 if ib in (0, 7) else q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"]); x = l + w * u
             yv, yt = self._dy(vd), self._dy(t2 + vd)
             vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt))
         fp.lineTo(l + w, self._dy(0.0)); gr = QLinearGradient(0, t, 0, t + h); gr.setColorAt(0.0, QColor(56, 189, 248, 58)); gr.setColorAt(1.0, QColor(244, 63, 94, 42))
         p.fillPath(fp, gr)
         dp = QPainterPath()
+        hpf_now = self.ctrl.last_hpf
         for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-            yd = self._dy(3.0 * _bq_db_trig("hp", c1, s1, c2, s2, 95.0, 0.707, 0.0))
+            lf_lim = _bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 85.0, 0.707, 0.0)
+            hf_lim = 2.0 * _bq_db_trig("lp", c1, s1, c2, s2, 17500.0, 0.707, 0.0)
+            yd = self._dy(lf_lim + hf_lim)
             dp.moveTo(QPointF(l + w * u, yd)) if j == 0 else dp.lineTo(QPointF(l + w * u, yd))
         p.setPen(QPen(QColor("#64748b"), 1.2, Qt.PenStyle.DotLine)); p.drawPath(dp)
         p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
@@ -727,7 +731,7 @@ class ControlWindow(QDialog):
             sm_g = 0.25 * cur_g[max(0, i - 1)] + 0.5 * cur_g[i] + 0.25 * cur_g[min(7, i + 1)]
             sm_q = 0.25 * cur_q[max(0, i - 1)] + 0.5 * cur_q[i] + 0.25 * cur_q[min(7, i + 1)]
             bands[i][2] = round(sm_g * 4.0) / 4.0
-            bands[i][1] = round(sm_q, 2)
+            bands[i][1] = 0.707 if i in (0, 7) else round(sm_q, 2)
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _flat_t2(self):
