@@ -2,6 +2,12 @@
 
 System-wide PipeWire 4-channel speaker DSP engine and PyQt6 tray controller for the 12-inch Retina MacBook (`MacBook8,1` / `MacBook9,1` / `MacBook10,1` — Cirrus Logic CS4208) on Linux.
 
+<p align="center">
+  <img src="assets/eq-live-demo.gif" alt="MacBook 12 Audio DSP — Live 8-Band Parametric EQ & Dynamic VarEQ Volume Sweep" width="700">
+  <br>
+  <em>Real-time 60 FPS REW-style 8-band parametric EQ &amp; dynamic 4-anchor <code>VarEQ</code> equal-loudness curve sweeping across all 16 macOS volume steps.</em>
+</p>
+
 ## What It Does
 - **Authentic Mac-Like Sound on Linux:** Reconstructs Apple's 4-speaker acoustic tuning so music, movies, and calls sound full, warm, and clear instead of thin or boxy.
 - **Natural Volume Control:** Desktop volume keys and OSD work seamlessly across all 16 volume steps, automatically balancing bass warmth and clarity whether you're listening at a whisper or turned all the way up.
