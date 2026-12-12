@@ -83,9 +83,8 @@ DEFAULT_CONFIG = {
     "mic_eq_lo": 0.0, "mic_eq_lo_f": 160.0, "mic_eq_lo_q": 0.707,
     "mic_eq_mid": 0.0, "mic_eq_mid_f": 3150.0, "mic_eq_mid_q": 1.400,
     "mic_eq_hi": 0.0, "mic_eq_hi_f": 8000.0, "mic_eq_hi_q": 0.707,
-    "mic_dyn_enabled": False,
-    "mic_lvl_enabled": True,
-    "mic_lim_enabled": True,
+    "mic_lvl_enabled": False,
+    "mic_lim_enabled": False,
     "mic_plosive_sc": True,
     "mic_sib_sc": True,
     "mic_lvl_thr": -20.0,
@@ -330,9 +329,8 @@ class DspController(QObject):
         elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), float(self.config.get("mic_eq_lo_q", 1.200))
         emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3150.0)), float(self.config.get("mic_eq_mid_q", 1.400))
         ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 8000.0)), 0.707
-        dyn_on = bool(self.config.get("mic_dyn_enabled", False))
-        lvl_on = dyn_on and bool(self.config.get("mic_lvl_enabled", True))
-        lim_on = dyn_on and bool(self.config.get("mic_lim_enabled", True))
+        lvl_on = bool(self.config.get("mic_lvl_enabled", False))
+        lim_on = bool(self.config.get("mic_lim_enabled", False))
         lvl_thr = float(self.config.get("mic_lvl_thr", -20.0))
         pk_thr = float(self.config.get("mic_pk_thr", -12.0))
         pl_sc = 130.0 if self.config.get("mic_plosive_sc", True) else 20.0
@@ -399,7 +397,7 @@ class DspController(QObject):
                 f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
                 f"Active 2-Way Split:   2250 Hz LR2 (RL/RR Woofers < 2.25 kHz | FL/FR Tweeters > 2.25 kHz)\n"
                 f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}\n"
-                f"Mic Capture DSP:      {'Active' if self.config.get('mic_enabled', True) else 'Bypassed'} • {self.config.get('mic_beam_mode', 'Cardioid')} • 3-Band Comp {'On' if self.config.get('mic_dyn_enabled', False) else 'Off'}"
+                f"Mic Capture DSP:      {'Active' if self.config.get('mic_enabled', True) else 'Bypassed'} • {self.config.get('mic_beam_mode', 'Cardioid')} • AGC {'On' if self.config.get('mic_lvl_enabled', False) else 'Off'} • Limiter {'On' if self.config.get('mic_lim_enabled', False) else 'Off'}"
             ),
             "hw": (
                 f"Codec & Topology:     Cirrus Logic CS4208 • FL (HF) | RL (LF) — RR (LF) | FR (HF)\n"
@@ -872,12 +870,10 @@ class ControlWindow(QDialog):
         self.cb_tm_lo.toggled.connect(lambda c: self._set("mic_tm_lo_en", c))
         self.cb_tm_hi = QCheckBox("Ultrasonic Notch (18.5 kHz)")
         self.cb_tm_hi.toggled.connect(lambda c: self._set("mic_tm_hi_en", c))
-        self.cb_mdyn = QCheckBox("Broadcast Compressor")
-        self.cb_mdyn.toggled.connect(lambda c: self._set("mic_dyn_enabled", c))
         b_mrst = QPushButton("Reset"); b_mrst.setFixedWidth(90); b_mrst.clicked.connect(self._reset_mic)
         lm.addWidget(self.cb_mic_en); lm.addLayout(row_bm); lm.addWidget(self.cb_mhpf); lm.addWidget(self.cb_tm_lo); lm.addWidget(self.cb_tm_hi)
         self.lbl_mpre, self.sl_mpre = self._slider(lm, "Pre-Gain (+0.0 dB)", 0, 240, 0.1, "mic_pre_db", marks=((0, "0"), (60, "+6"), (120, "+12"), (180, "+18"), (240, "+24dB")), step=60)
-        lm.addWidget(self.cb_mdyn); lm.addStretch(); lm.addWidget(b_mrst)
+        lm.addStretch(); lm.addWidget(b_mrst)
 
         rm = QVBoxLayout(); rm.setSpacing(8)
         self.mic_canvas = MicCanvas(self.ctrl, self._on_canvas_change); rm.addWidget(self.mic_canvas)
@@ -1057,7 +1053,7 @@ class ControlWindow(QDialog):
         self.ctrl.apply_mic_params()
 
     def _reset_mic(self):
-        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_dyn_enabled", False), ("mic_lvl_enabled", True), ("mic_lim_enabled", True), ("mic_plosive_sc", True), ("mic_sib_sc", True), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_pre_db", 0.0), ("mic_gain_db", 0.0)):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_enabled", True), ("mic_tm_lo_en", True), ("mic_tm_hi_en", True), ("mic_eq_lo", 0.0), ("mic_eq_lo_f", 160.0), ("mic_eq_lo_q", 0.707), ("mic_eq_mid", 0.0), ("mic_eq_mid_f", 3150.0), ("mic_eq_mid_q", 1.400), ("mic_eq_hi", 0.0), ("mic_eq_hi_f", 8000.0), ("mic_eq_hi_q", 0.707), ("mic_lvl_enabled", False), ("mic_lim_enabled", False), ("mic_plosive_sc", True), ("mic_sib_sc", True), ("mic_lvl_thr", -20.0), ("mic_pk_thr", -12.0), ("mic_pre_db", 0.0), ("mic_gain_db", 0.0)):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
@@ -1105,13 +1101,11 @@ class ControlWindow(QDialog):
     def sync_widgets(self):
         c = self.ctrl.config
         self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
-        dyn_en = bool(c.get("mic_dyn_enabled", False))
-        agc_en = dyn_en and bool(c.get("mic_lvl_enabled", True))
-        lim_en = dyn_en and bool(c.get("mic_lim_enabled", True))
-        self.cb_mlvl.setEnabled(dyn_en); self.cb_mlim.setEnabled(dyn_en)
+        agc_en = bool(c.get("mic_lvl_enabled", False))
+        lim_en = bool(c.get("mic_lim_enabled", False))
         for w in (self.cb_mplos, self.cb_msib, self.lbl_mlvl_thr, self.sl_mlvl_thr): w.setEnabled(agc_en)
         for w in (self.lbl_mpk_thr, self.sl_mpk_thr): w.setEnabled(lim_en)
-        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mdyn, dyn_en), (self.cb_mlvl, c.get("mic_lvl_enabled", True)), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, c.get("mic_lim_enabled", True)), (self.cb_msib, c.get("mic_sib_sc", True))]:
+        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_mhpf, c.get("mic_hpf_enabled", True)), (self.cb_tm_lo, c.get("mic_tm_lo_en", True)), (self.cb_tm_hi, c.get("mic_tm_hi_en", True)), (self.cb_mlvl, agc_en), (self.cb_mplos, c.get("mic_plosive_sc", True)), (self.cb_mlim, lim_en), (self.cb_msib, c.get("mic_sib_sc", True))]:
             w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
         self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
         self.lbl_mlvl_thr.setText(f"AGC Threshold ({c.get('mic_lvl_thr', -20.0):.0f} dB)")
