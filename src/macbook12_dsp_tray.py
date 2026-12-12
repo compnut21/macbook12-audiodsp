@@ -301,8 +301,6 @@ class DspController(QObject):
             self._last_param_str = param_str
         except subprocess.CalledProcessError:
             self.node_id = None
-        self.mic_node_id = None
-        self._last_mic_param_str = ""
             self._last_param_str = ""
 
     def apply_mic_params(self):
@@ -438,17 +436,17 @@ class DspController(QObject):
                             self.sync(force_routing=("new" in line or "remove" in line))
                         elif "on card" in line or "on server" in line:
                             self.node_id = None
-        self.mic_node_id = None
-        self._last_mic_param_str = ""
+                            self.mic_node_id = None
                             self._last_param_str = ""
+                            self._last_mic_param_str = ""
                             self.sync(force_routing=True)
                 finally:
                     proc.terminate()
                 if not self._stop_event.is_set():
                     self.node_id = None
-        self.mic_node_id = None
-        self._last_mic_param_str = ""
+                    self.mic_node_id = None
                     self._last_param_str = ""
+                    self._last_mic_param_str = ""
                     self._stop_event.wait(1.0)
                     self.sync(force_routing=True)
 
