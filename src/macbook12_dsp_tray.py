@@ -26,6 +26,9 @@ from PyQt6.QtWidgets import (
 # ==============================================================================
 APP_VERSION = "0.5.0"
 DSP_SINK_NAME = "effect_input.macbook12_dsp"
+DSP_MIC_NODE = "effect_input.macbook12_mic"
+DSP_SOURCE_NAME = "effect_output.macbook12_mic"
+HW_SOURCE_NAME = "alsa_input.pci-0000_00_1f.3.analog-stereo"
 HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
 PORT_SPEAKERS = "analog-output-speaker"
 PORT_HEADPHONES = "analog-output-headphones"
@@ -71,6 +74,14 @@ PRESETS = {
 
 DEFAULT_CONFIG = {
     "dsp_enabled": True,
+    "mic_enabled": True,
+    "mic_beam_mode": "Cardioid",
+    "mic_hpf_hz": 80.0,
+    "mic_tonemeister": True,
+    "mic_presence_db": 0.0,
+    "mic_deess_db": 0.0,
+    "mic_comp_enabled": False,
+    "mic_gain_db": 0.0,
     "active_profile": "Apple-Like",
     **PRESETS["Apple-Like"],
     "user_profiles": {
@@ -141,6 +152,8 @@ class DspController(QObject):
         super().__init__()
         self.config = self.load_config()
         self.node_id = None
+        self.mic_node_id = None
+        self._last_mic_param_str = ""
         self.mode = "unknown"
         self.last_vol = 65.0
         self.last_hpf = 60.3
@@ -194,16 +207,19 @@ class DspController(QObject):
             }
             self.save_config()
 
-    def find_filter_node_id(self):
+    def find_node_id_by_name(self, target_name):
         out = run_cmd(["pw-cli", "ls", "Node"])
         cid = None
         for line in out.splitlines():
             m = re.match(r"^\s*id\s+(\d+),", line)
             if m:
                 cid = m.group(1)
-            elif cid and DSP_SINK_NAME in line:
+            elif cid and target_name in line:
                 return cid
         return None
+
+    def find_filter_node_id(self):
+        return self.find_node_id_by_name(DSP_SINK_NAME)
 
     def get_hw_sink_and_port(self):
         out = run_cmd(["pactl", "list", "sinks"])
@@ -285,7 +301,50 @@ class DspController(QObject):
             self._last_param_str = param_str
         except subprocess.CalledProcessError:
             self.node_id = None
+        self.mic_node_id = None
+        self._last_mic_param_str = ""
             self._last_param_str = ""
+
+    def apply_mic_params(self):
+        if not self.mic_node_id:
+            self.mic_node_id = self.find_node_id_by_name(DSP_MIC_NODE)
+        if not self.mic_node_id:
+            return
+        bm = self.config.get("mic_beam_mode", "Cardioid")
+        g1, g2, prox = (1.0, -1.0, 12.0) if bm == "Cardioid" else ((1.0, -0.63, 9.5) if bm == "Supercardioid" else (0.5, 0.5, 0.0))
+        hpf = float(self.config.get("mic_hpf_hz", 80.0))
+        tm_on = bool(self.config.get("mic_tonemeister", True))
+        pres = float(self.config.get("mic_presence_db", 0.0))
+        deess = -abs(float(self.config.get("mic_deess_db", 0.0)))
+        comp_on = bool(self.config.get("mic_comp_enabled", False))
+        out_lin = 10.0 ** (float(self.config.get("mic_gain_db", 0.0)) / 20.0)
+        p_str = (
+            f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} '
+            f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} '
+            f'"mic_prox:Gain" {prox:.2f} '
+            f'"mic_tm_lo:Gain" {3.0 if tm_on else 0.0:.2f} "mic_tm_hi:Gain" {-22.0 if tm_on else 0.0:.2f} '
+            f'"mic_pres:Gain" {pres:.2f} "mic_deess:Gain" {deess:.2f} '
+            f'"mic_cmix:Gain 1" {0.0 if comp_on else 1.0:.1f} "mic_cmix:Gain 2" {1.0 if comp_on else 0.0:.1f} '
+            f'"mic_gain:Gain 1" {out_lin:.4f}'
+        )
+        if p_str == self._last_mic_param_str:
+            return
+        try:
+            run_cmd(["pw-cli", "set-param", str(self.mic_node_id), "Props", f"{{ params = [ {p_str} ] }}"], check=True)
+            self._last_mic_param_str = p_str
+        except subprocess.CalledProcessError:
+            self.mic_node_id = None
+            self._last_mic_param_str = ""
+
+    def sync_mic(self, force_routing=False):
+        def_src = run_cmd(["pactl", "get-default-source"])
+        if not self.config.get("mic_enabled", True):
+            if def_src == DSP_SOURCE_NAME:
+                run_cmd(["pactl", "set-default-source", HW_SOURCE_NAME])
+            return
+        if force_routing and def_src in ("", HW_SOURCE_NAME, DSP_SOURCE_NAME):
+            run_cmd(["pactl", "set-default-source", DSP_SOURCE_NAME])
+        self.apply_mic_params()
 
     def get_telemetry(self):
         clients = []
@@ -326,6 +385,7 @@ class DspController(QObject):
 
     def sync(self, force_routing=False):
         with self._lock:
+            self.sync_mic(force_routing=force_routing)
             hw_sink, port = self.get_hw_sink_and_port()
             default_sink = run_cmd(["pactl", "get-default-sink"])
 
@@ -374,16 +434,20 @@ class DspController(QObject):
                     for line in proc.stdout:
                         if self._stop_event.is_set():
                             break
-                        if "on sink" in line:
+                        if "on sink" in line or "on source" in line:
                             self.sync(force_routing=("new" in line or "remove" in line))
                         elif "on card" in line or "on server" in line:
                             self.node_id = None
+        self.mic_node_id = None
+        self._last_mic_param_str = ""
                             self._last_param_str = ""
                             self.sync(force_routing=True)
                 finally:
                     proc.terminate()
                 if not self._stop_event.is_set():
                     self.node_id = None
+        self.mic_node_id = None
+        self._last_mic_param_str = ""
                     self._last_param_str = ""
                     self._stop_event.wait(1.0)
                     self.sync(force_routing=True)
@@ -615,6 +679,33 @@ class ControlWindow(QDialog):
         v4.addLayout(utils)
         self.tabs.addTab(t4, "Equalizer")
 
+        t_mic = QWidget(); cm = QHBoxLayout(t_mic); cm.setContentsMargins(12, 12, 12, 12); cm.setSpacing(18)
+        lm = QVBoxLayout(); lm.setSpacing(10); lm.addWidget(_hdr("Dual-Mic Array & Apple ToneMeister"))
+        self.cb_mic_en = QCheckBox("Mic DSP / Auto-Routing")
+        self.cb_mic_en.toggled.connect(lambda c: self._set("mic_enabled", c, True))
+        row_bm = QHBoxLayout(); row_bm.setSpacing(8)
+        row_bm.addWidget(QLabel("Beamforming:"))
+        self.cb_beam = QComboBox(); self.cb_beam.addItems(["Cardioid", "Supercardioid", "Omni"])
+        self.cb_beam.currentTextChanged.connect(lambda s: self._set("mic_beam_mode", s))
+        row_bm.addWidget(self.cb_beam, 1)
+        self.cb_tm = QCheckBox("Apple ToneMeister EQ (110 Hz / 18.5 kHz)")
+        self.cb_tm.toggled.connect(lambda c: self._set("mic_tonemeister", c))
+        self.cb_mcomp = QCheckBox("Voice Leveler / Compressor (2.5:1)")
+        self.cb_mcomp.toggled.connect(lambda c: self._set("mic_comp_enabled", c))
+        self.lbl_mhpf, self.sl_mhpf = self._slider(lm, "dcBlocker High-Pass", 40, 160, 1.0, "mic_hpf_hz")
+        lm.insertWidget(0, self.cb_mic_en); lm.insertLayout(1, row_bm); lm.insertWidget(2, self.cb_tm); lm.insertWidget(3, self.cb_mcomp)
+        lm.addStretch()
+
+        rm = QVBoxLayout(); rm.setSpacing(10); rm.addWidget(_hdr("Vocal Shaping & Output Gain"))
+        self.lbl_mpres, self.sl_mpres = self._slider(rm, "Vocal Presence (3.5 kHz)", -60, 60, 0.1, "mic_presence_db")
+        self.lbl_mdeess, self.sl_mdeess = self._slider(rm, "De-Esser Cut (6.8 kHz)", 0, 90, 0.1, "mic_deess_db")
+        self.lbl_mgain, self.sl_mgain = self._slider(rm, "Mic Output Trim", -120, 180, 0.1, "mic_gain_db")
+        b_mrst = QPushButton("Reset Mic to Apple Default")
+        b_mrst.clicked.connect(self._reset_mic)
+        rm.addWidget(b_mrst); rm.addStretch()
+        cm.addLayout(lm, 1); cm.addWidget(_vline()); cm.addLayout(rm, 1)
+        self.tabs.addTab(t_mic, "Microphone")
+
         t5 = QWidget(); h5 = QHBoxLayout(t5); h5.setContentsMargins(10, 10, 10, 10); h5.setSpacing(12)
         nav = QListWidget(); nav.setFixedWidth(155)
         nav.addItems(["Signal Path & Rates", "Live DSP State", "Hardware & Driver", "About"])
@@ -666,7 +757,7 @@ class ControlWindow(QDialog):
         return w, sl
 
     def _on_tab_change(self, idx):
-        if self.isVisible() and idx == 2:
+        if self.isVisible() and idx == 3:
             self._refresh_telemetry(); self.tel_timer.start()
         else:
             self.tel_timer.stop()
@@ -708,6 +799,12 @@ class ControlWindow(QDialog):
     def _flush_sync(self):
         self.ctrl.save_config()
         self.ctrl.apply_params(self.ctrl.last_vol)
+        self.ctrl.apply_mic_params()
+
+    def _reset_mic(self):
+        for k, v in (("mic_beam_mode", "Cardioid"), ("mic_hpf_hz", 80.0), ("mic_tonemeister", True), ("mic_presence_db", 0.0), ("mic_deess_db", 0.0), ("mic_comp_enabled", False), ("mic_gain_db", 0.0)):
+            self.ctrl.config[k] = v
+        self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
     def _on_canvas_change(self, commit=True):
         self.sync_widgets()
@@ -747,6 +844,15 @@ class ControlWindow(QDialog):
     def sync_widgets(self):
         c = self.ctrl.config
         self.cb_master.blockSignals(True); self.cb_master.setChecked(c["dsp_enabled"]); self.cb_master.blockSignals(False)
+        for w, val in [(self.cb_mic_en, c.get("mic_enabled", True)), (self.cb_tm, c.get("mic_tonemeister", True)), (self.cb_mcomp, c.get("mic_comp_enabled", False))]:
+            w.blockSignals(True); w.setChecked(val); w.blockSignals(False)
+        self.cb_beam.blockSignals(True); self.cb_beam.setCurrentText(c.get("mic_beam_mode", "Cardioid")); self.cb_beam.blockSignals(False)
+        self.lbl_mhpf.setText(f"dcBlocker High-Pass ({c.get('mic_hpf_hz', 80.0):.0f} Hz)")
+        self.lbl_mpres.setText(f"Vocal Presence ({c.get('mic_presence_db', 0.0):+.1f} dB)")
+        self.lbl_mdeess.setText(f"De-Esser Cut (-{c.get('mic_deess_db', 0.0):.1f} dB)")
+        self.lbl_mgain.setText(f"Mic Output Trim ({c.get('mic_gain_db', 0.0):+.1f} dB)")
+        for sl, val in [(self.sl_mhpf, int(round(c.get("mic_hpf_hz", 80.0)))), (self.sl_mpres, int(round(c.get("mic_presence_db", 0.0) * 10))), (self.sl_mdeess, int(round(c.get("mic_deess_db", 0.0) * 10))), (self.sl_mgain, int(round(c.get("mic_gain_db", 0.0) * 10)))]:
+            sl.blockSignals(True); sl.setValue(val); sl.blockSignals(False)
         self.cb_profile.blockSignals(True); self.cb_profile.setCurrentText(c["active_profile"]); self.cb_profile.blockSignals(False)
         self.btn_save.setEnabled(c["active_profile"] in ("User 1", "User 2"))
 
@@ -821,6 +927,9 @@ class MacBookDspTray(QSystemTrayIcon):
         self.act_master = self.menu.addAction("DSP / Auto-Routing")
         self.act_master.setCheckable(True)
         self.act_master.triggered.connect(lambda c: self._tog("dsp_enabled", c, True))
+        self.act_mic = self.menu.addAction("Mic DSP / Auto-Routing")
+        self.act_mic.setCheckable(True)
+        self.act_mic.triggered.connect(lambda c: self._tog("mic_enabled", c, True))
 
         prof_menu = self.menu.addMenu("Active Profile")
         self.prof_acts = {}
@@ -849,6 +958,7 @@ class MacBookDspTray(QSystemTrayIcon):
     def sync_ui(self):
         c = self.ctrl.config
         self.act_master.setChecked(c["dsp_enabled"])
+        self.act_mic.setChecked(c.get("mic_enabled", True))
         for name, act in self.prof_acts.items():
             act.setChecked(c["active_profile"] == name)
         self.win.sync_widgets()
