@@ -108,8 +108,8 @@ class PulseClient:
         self._ml = L.pa_threaded_mainloop_new()
         api = L.pa_threaded_mainloop_get_api(self._ml)
         self._ctx = L.pa_context_new(api, self._app)
-        cb = _NOTIFY_CB(lambda c, u: L.pa_threaded_mainloop_signal(self._ml, 0))
-        L.pa_context_set_state_callback(self._ctx, cb, None)
+        self._state_cb = _NOTIFY_CB(lambda c, u: L.pa_threaded_mainloop_signal(self._ml, 0))
+        L.pa_context_set_state_callback(self._ctx, self._state_cb, None)
         L.pa_threaded_mainloop_lock(self._ml)
         L.pa_threaded_mainloop_start(self._ml)
         L.pa_context_connect(self._ctx, None, 0, None)
@@ -149,6 +149,7 @@ class PulseClient:
                 while L.pa_operation_get_state(op) == 0:
                     L.pa_threaded_mainloop_wait(self._ml)
                 L.pa_operation_unref(op)
+                self._cb = None
             finally:
                 L.pa_threaded_mainloop_unlock(self._ml)
 
