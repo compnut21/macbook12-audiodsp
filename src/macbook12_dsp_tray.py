@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 from macbook12_dsp import APP_VERSION
 from macbook12_dsp.constants import (
     ALL_PROFILES, ICON_DIR,
-    ISO_8BAND_FLAT, PRESETS, STATIC_PROFILES, TONE2_APPLE, TONE3_DRIVER_GAINS,
+    ISO_8BAND_FLAT, PRESETS, TONE2_APPLE, TONE3_DRIVER_GAINS,
     compute_vareq,
 )
 from macbook12_dsp.engine import DspEngine
@@ -346,6 +346,8 @@ class MicCanvas(QWidget):
              ("mic_eq_hi_f", "mic_eq_hi", "mic_eq_hi_q", "#f97316", 8000.0, 0.707))
     def __init__(self, ctrl, on_change):
         super().__init__(); self.ctrl, self.on_change, self.sel, self.drag, self.active_param = ctrl, on_change, 0, None, "gain"
+        self._bg_pix = None
+        self._bg_key = None
         self.setMinimumHeight(120)
         self.setToolTip("Drag node: Frequency & Gain • Scroll wheel: Q bandwidth")
     def _r(self): return 36, 6, self.width() - 46, self.height() - 22
@@ -378,14 +380,22 @@ class MicCanvas(QWidget):
             self.ctrl.config[qk] = max(0.10, min(10.0, round(float(self.ctrl.config.get(qk, qd)) + 0.15 * step, 2)))
         self.on_change(commit=True); self.update()
     def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); l, t, w, h = self._r()
-        p.fillRect(self.rect(), QColor("#111318")); p.fillRect(l, t, w, h, QColor("#171a21")); p.setFont(QFont("Sans", 8))
-        for f in GRID_F:
-            x = int(self._fx(f)); p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
-            p.setPen(QColor("#8b95a5")); p.drawText(x - 15, t + h + 3, 30, 14, Qt.AlignmentFlag.AlignCenter, f"{f//1000}k" if f >= 1000 else str(f))
-        for db in GRID_DB:
-            y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
-            p.setPen(QColor("#8b95a5")); p.drawText(2, y - 7, 30, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+        l, t, w, h = self._r()
+        bg_key = (self.width(), self.height(), self.devicePixelRatioF())
+        if self._bg_pix is None or self._bg_key != bg_key:
+            dpr = self.devicePixelRatioF()
+            pix = QPixmap(int(self.width() * dpr), int(self.height() * dpr))
+            pix.setDevicePixelRatio(dpr)
+            gp = QPainter(pix); gp.fillRect(self.rect(), QColor("#111318")); gp.fillRect(l, t, w, h, QColor("#171a21")); gp.setFont(QFont("Sans", 8))
+            for f in GRID_F:
+                x = int(self._fx(f)); gp.setPen(QPen(QColor("#262b36"), 1)); gp.drawLine(x, t, x, t + h)
+                gp.setPen(QColor("#8b95a5")); gp.drawText(x - 15, t + h + 3, 30, 14, Qt.AlignmentFlag.AlignCenter, f"{f//1000}k" if f >= 1000 else str(f))
+            for db in GRID_DB:
+                y = int(self._dy(db)); gp.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); gp.drawLine(l, y, l + w, y)
+                gp.setPen(QColor("#8b95a5")); gp.drawText(2, y - 7, 30, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+            gp.end()
+            self._bg_pix, self._bg_key = pix, bg_key
+        p = QPainter(self); p.drawPixmap(0, 0, self._bg_pix); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         c = self.ctrl.config
         hpf = float(c.get("mic_hpf_freq", 80.0)) if c.get("mic_hpf_enabled", True) else 20.0
         tm_lo = float(c.get("mic_tm_lo_db", 3.0)) if c.get("mic_tm_lo_en", True) else 0.0
@@ -1210,7 +1220,6 @@ class ControlWindow(QDialog):
             self.eq_pills[di].setChecked(di == self.eq_canvas.sel_disp)
             self.eq_pills[di].setText(f"Band {di + 1}" if di == self.eq_canvas.sel_disp else (f"{di + 1}: {f0/1000:.1f}kHz" if f0 >= 1000 else f"{di + 1}: {int(f0)}Hz"))
 
-        sel_di = self.eq_canvas.sel_disp
         sel_slot = self.eq_canvas.selected_slot()
         is_shelf = sel_slot in (0, 7)
         if is_shelf and self.eq_canvas.active_param == "q":
@@ -1322,7 +1331,6 @@ class MacBookDspTray(QSystemTrayIcon):
             self.act_status.setText(label)
             self.setToolTip(label)
             self.setIcon(self.icon_on if active else self.icon_off)
-            self.win.footer_lbl.setText(f"CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float • Vol: {self.ctrl.last_vol:.0f}% • {text}")
         if self.win.isVisible():
             self.win.footer_lbl.setText(f"CS4208 4-Channel TDM • 44.1 kHz / 32-bit Float • Vol: {self.ctrl.last_vol:.0f}% • {text}")
             if self.win.tabs.currentIndex() == 0:
