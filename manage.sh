@@ -42,6 +42,13 @@ version_ge() {
 }
 
 check_deps() {
+  local dmi_model
+  dmi_model=$(tr -d "\0\r\n" </sys/class/dmi/id/product_name 2>/dev/null || true)
+  case "$dmi_model" in
+    MacBook8,1|MacBook9,1|MacBook10,1) ;;
+    *) echo "Error: Unsupported hardware '$dmi_model'. Allowed: MacBook8,1, MacBook9,1, MacBook10,1."; exit 1 ;;
+  esac
+  echo "[*] Verified supported hardware: $dmi_model"
   echo "[*] Checking system dependencies..."
   for cmd in pipewire wireplumber pw-cli pactl systemctl python3 sudo; do
     command -v "$cmd" >/dev/null 2>&1 || {
@@ -83,9 +90,9 @@ check_deps() {
 
 ensure_surround_profile() {
   local card
-  card=$(pactl list cards short | awk '/pci-0000_00_1f\.3/ {print $2; exit}')
+  card=$(pactl list cards short | awk '/pci-0000_00_(1b\.0|1f\.3)/ {print $2; exit}')
   if [[ -z "$card" ]]; then
-    echo "Warning: Built-in Intel HDA audio card (pci-0000_00_1f.3) not detected."
+    echo "Warning: Built-in Intel HDA audio card (00:1b.0 / 00:1f.3) not detected."
     return
   fi
 
@@ -96,7 +103,7 @@ ensure_surround_profile() {
   fi
 
   local cur_prof
-  cur_prof=$(pactl list cards | awk '/pci-0000_00_1f\.3/{f=1} f && /Active Profile:/{print $3; exit}')
+  cur_prof=$(pactl list cards | awk -v c="$card" '$0 ~ c{f=1} f && /Active Profile:/{print $3; exit}')
   if [[ "$cur_prof" == output:analog-surround-40* ]]; then
     echo "[*] Keeping active 4-channel card profile ($cur_prof)..."
     return
@@ -134,6 +141,9 @@ install_dsp() {
   mkdir -p "$BIN_DIR" "$ICON_DIR" "$SYSTEMD_DIR"
   cp "$REPO_DIR/assets/"*.svg "$ICON_DIR/"
   install -m 755 "$REPO_DIR/src/macbook12_dsp_tray.py" "$BIN_DIR/macbook12-dsp-tray"
+  install -m 755 "$REPO_DIR/src/macbook12-dsp-cli" "$BIN_DIR/macbook12-dsp-cli"
+  rm -rf "$BIN_DIR/macbook12_dsp"
+  cp -r "$REPO_DIR/src/macbook12_dsp" "$BIN_DIR/macbook12_dsp"
   cp "$REPO_DIR/systemd/macbook12-dsp.service" "$SYSTEMD_DIR/"
 
   # Clear WirePlumber's cached default node so it immediately selects `effect_input.macbook12_dsp`
@@ -170,6 +180,7 @@ uninstall_dsp() {
   echo "[*] Removing userspace files..."
   rm -f "$USER_PW_DIR/macbook12-dsp.conf" \
         "$BIN_DIR/macbook12-dsp-tray" \
+        "$BIN_DIR/macbook12-dsp-cli" \
         "$SYSTEMD_DIR/macbook12-dsp.service" \
         "$HOME/.local/state/wireplumber/default-nodes"
   rm -rf "$HOME/.local/share/macbook12-dsp"

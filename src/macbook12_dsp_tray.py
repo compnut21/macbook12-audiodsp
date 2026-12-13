@@ -1,18 +1,14 @@
 #!/usr/bin/env python3
-"""
-MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & Tray Controller
-Active 2-way PipeWire DSP (RL/RR inner LF woofers, FL/FR outer HF tweeters at 2250 Hz LR2),
-post-dynamics In-DSP Master Volume, 4-anchor VarEQ adaptive loudness, & 4-Tab PyQt6 Mastering Console UI.
-"""
+"""MacBook10,1 (12-inch Retina) PipeWire Speaker DSP & 4-Tab PyQt6 Mastering Console."""
 
 from array import array
-import json
 import math
-import re
+from pathlib import Path
 import subprocess
 import sys
 import threading
-from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
@@ -22,539 +18,31 @@ from PyQt6.QtWidgets import (
     QSlider, QStackedWidget, QSystemTrayIcon, QTabWidget, QVBoxLayout, QWidget
 )
 
-# ==============================================================================
-# 1. Constants, Hardware Identifiers & Sound Profiles
-# ==============================================================================
-APP_VERSION = "0.6.0"
-DSP_SINK_NAME = "effect_input.macbook12_dsp"
-DSP_MIC_NODE = "effect_input.macbook12_mic"
-DSP_SOURCE_NAME = "effect_output.macbook12_mic"
-HW_SOURCE_NAME = "alsa_input.pci-0000_00_1f.3.analog-stereo"
-HW_SINK_PREFIX = "alsa_output.pci-0000_00_1f.3."
-PORT_SPEAKERS = "analog-output-speaker"
-PORT_HEADPHONES = "analog-output-headphones"
+from macbook12_dsp import APP_VERSION
+from macbook12_dsp.constants import (
+    ALL_PROFILES, CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG, ICON_DIR,
+    ISO_8BAND_FLAT, PRESETS, STATIC_PROFILES, TONE2_APPLE, TONE3_DRIVER_GAINS,
+    compute_vareq,
+)
+from macbook12_dsp.engine import DspEngine
+from macbook12_dsp.hardware import (
+    DSP_MIC_NODE, DSP_SINK_NAME, DSP_SOURCE_NAME, PORT_HEADPHONES, PORT_SPEAKERS,
+    UnsupportedHardwareError,
+)
 
-CONFIG_DIR = Path.home() / ".config" / "macbook12-dsp"
-CONFIG_FILE = CONFIG_DIR / "config.json"
-ICON_DIR = Path.home() / ".local" / "share" / "macbook12-dsp" / "assets"
-
-# 8 Parametric EQ Bands in Ascending Order (Band 1 = Low Shelf, Bands 2-7 = Apple Tone2, Band 8 = High Shelf)
-TONE2_APPLE = [
-    [80.00,    0.707,  0.00],  # Band 1: User Low Shelf
-    [148.99,   2.039, -2.03],  # Band 2: Apple Tone2
-    [298.96,   2.275, -3.24],  # Band 3: Apple Tone2
-    [411.17,   2.000,  2.50],  # Band 4: Apple Tone2
-    [3119.27,  1.190,  2.12],  # Band 5: Apple Tone2
-    [8320.31,  2.647, -1.50],  # Band 6: Apple Tone2
-    [13351.23, 3.244, -2.00],  # Band 7: Apple Tone2
-    [15000.00, 0.707,  0.00],  # Band 8: User High Shelf
-]
-ISO_8BAND_FLAT = [
-    [63.0,   0.707, 0.0], [125.0,  1.414, 0.0], [250.0,  1.414, 0.0], [500.0,  1.414, 0.0],
-    [1000.0, 1.414, 0.0], [2000.0, 1.414, 0.0], [4000.0, 1.414, 0.0], [8000.0, 0.707, 0.0],
-]
 TONE2_DISPLAY_ORDER = (0, 1, 2, 3, 4, 5, 6, 7)
 EQ_COLORS = ("#14b8a6", "#f97316", "#eab308", "#22c55e", "#38bdf8", "#a855f7", "#ec4899", "#f43f5e")
 GRID_F = (20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000)
 _LOG_SPAN = math.log10(20000.0 / 20.0)
 GRID_DB = (-6, 0, 6, 12)
 
-TONE3_DRIVER_GAINS = (
-    ("fl_e1", 5.50), ("fl_e2", -13.20), ("fl_e3", -8.94), ("fl_e4", 8.24), ("fl_e5", -4.50), ("fl_e6", -8.12),
-    ("fr_e1", -2.83), ("fr_e2", 3.30), ("fr_e3", -11.95), ("fr_e4", -6.50),
-    ("rl_e1", 2.64), ("rl_e2", 7.33), ("rl_e3", -4.04), ("rl_e4", 7.25), ("rl_e5", -3.02), ("rl_e6", -16.61), ("rl_e7", -10.26),
-    ("rr_e1", -1.45), ("rr_e2", 6.17), ("rr_e3", -20.53), ("rr_e4", 3.50), ("rr_e5", 9.06), ("rr_e6", -11.30),
-)
-
-def _t2_with_gains(gains):
-    return [[TONE2_APPLE[i][0], TONE2_APPLE[i][1], gains[i]] for i in range(8)]
-
-STATIC_PROFILES = ["Apple-Like", "Music", "Movie", "Broadcast", "Workstation"]
-ALL_PROFILES = STATIC_PROFILES + ["User 1", "User 2"]
-
-_MB_APPLE = {"mb_xovers": [180.18, 1147.32, 6794.81], "mb_thr": [-22.46, -15.88, -15.04, -15.13], "mb_rat": [3.4, 2.8, 1.6, 1.8], "mb_mk": [3.0, 0.0, 1.1, 1.0]}
-_MB_MUSIC = {"mb_xovers": [160.0, 1100.0, 6800.0], "mb_thr": [-19.0, -13.5, -13.5, -14.0], "mb_rat": [2.8, 2.2, 1.5, 1.6], "mb_mk": [2.5, 0.0, 0.8, 1.0]}
-_MB_MOVIE = {"mb_xovers": [170.0, 1150.0, 6500.0], "mb_thr": [-27.0, -23.0, -22.5, -23.0], "mb_rat": [4.0, 3.5, 3.2, 3.0], "mb_mk": [3.5, 2.5, 3.5, 2.5]}
-_MB_BCAST = {"mb_xovers": [200.0, 1250.0, 6500.0], "mb_thr": [-24.0, -20.0, -18.5, -20.0], "mb_rat": [3.8, 3.2, 2.5, 2.5], "mb_mk": [1.5, 2.5, 3.0, 1.5]}
-_MB_FLAT  = {"mb_xovers": [180.18, 1147.32, 6794.81], "mb_thr": [-18.0, -18.0, -18.0, -18.0], "mb_rat": [2.0, 2.0, 2.0, 2.0], "mb_mk": [0.0, 0.0, 0.0, 0.0]}
-
-PRESETS = {
-    "Apple-Like": {"hpf_enabled": True, "hpf_freq": 55.0, "xo_enabled": True, "xo_freq": 2250.0, "tone3_enabled": True, "vareq_enabled": True, "width_enabled": False, "width_db": 3.0, "comp_enabled": True, "norm_enabled": True, "norm_thr": -12.0, "vareq_depth": 100.0, "virtbass_enabled": True, "virtbass_pct": 75.0, **_MB_APPLE, "tone2_bands": [list(b) for b in TONE2_APPLE]},
-    "Music": {"hpf_enabled": True, "hpf_freq": 48.0, "xo_enabled": True, "xo_freq": 2250.0, "tone3_enabled": True, "vareq_enabled": True, "width_enabled": True, "width_db": 5.0, "comp_enabled": True, "norm_enabled": False, "norm_thr": -12.0, "vareq_depth": 85.0, "virtbass_enabled": True, "virtbass_pct": 90.0, **_MB_MUSIC, "tone2_bands": [[75.0, 0.707, 1.50], [148.99, 2.039, -1.00], [298.96, 2.275, -2.50], [411.17, 2.000, 2.25], [3119.27, 1.190, 2.25], [8320.31, 2.647, -0.50], [13351.23, 3.244, -1.25], [14000.0, 0.707, 1.50]]},
-    "Movie": {"hpf_enabled": True, "hpf_freq": 50.0, "xo_enabled": True, "xo_freq": 2250.0, "tone3_enabled": True, "vareq_enabled": True, "width_enabled": True, "width_db": 7.5, "comp_enabled": True, "norm_enabled": True, "norm_thr": -15.0, "vareq_depth": 110.0, "virtbass_enabled": True, "virtbass_pct": 80.0, **_MB_MOVIE, "tone2_bands": [[70.0, 0.707, 2.50], [148.99, 2.039, -1.50], [280.0, 2.200, -3.50], [411.17, 2.000, 2.00], [3119.27, 1.190, 3.50], [8320.31, 2.647, -1.00], [13351.23, 3.244, -1.25], [14500.0, 0.707, 1.25]]},
-    "Broadcast": {"hpf_enabled": True, "hpf_freq": 75.0, "xo_enabled": True, "xo_freq": 2250.0, "tone3_enabled": True, "vareq_enabled": False, "width_enabled": False, "width_db": 0.0, "comp_enabled": True, "norm_enabled": True, "norm_thr": -16.0, "vareq_depth": 100.0, "virtbass_enabled": True, "virtbass_pct": 20.0, **_MB_BCAST, "tone2_bands": [[85.0, 0.707, -2.00], [160.0, 2.000, -4.00], [300.0, 2.200, -2.50], [450.0, 2.000, 1.50], [3200.0, 1.300, 3.50], [8000.0, 2.400, -1.50], [13000.0, 3.000, -2.00], [12000.0, 0.707, 1.00]]},
-    "Workstation": {"hpf_enabled": False, "hpf_freq": 20.0, "xo_enabled": True, "xo_freq": 2250.0, "tone3_enabled": False, "vareq_enabled": False, "width_enabled": False, "width_db": 0.0, "comp_enabled": False, "norm_enabled": False, "norm_thr": -12.0, "vareq_depth": 100.0, "virtbass_enabled": False, "virtbass_pct": 0.0, **_MB_FLAT, "tone2_bands": [list(b) for b in ISO_8BAND_FLAT]},
-}
-
-DEFAULT_CONFIG = {
-    "dsp_enabled": True,
-    "hpf_enabled": True,
-    "hpf_freq": 55.0,
-    "xo_enabled": True,
-    "xo_freq": 2250.0,
-    "mb_thr_off": 0.0,
-    "mb_rat_mult": 1.0,
-    "tone3_enabled": True,
-    "mb_solo": [False, False, False, False],
-    "mb_mute": [False, False, False, False],
-    "mic_enabled": True,
-    "mic_beam_mode": "Cardioid",
-    "mic_hpf_enabled": True,
-    "mic_hpf_freq": 80.0,
-    "mic_tm_lo_en": True, "mic_tm_lo_db": 3.0,
-    "mic_tm_hi_en": True, "mic_tm_hi_freq": 18500.0,
-    "mic_eq_lo": 0.0, "mic_eq_lo_f": 160.0, "mic_eq_lo_q": 0.707,
-    "mic_eq_mid": 0.0, "mic_eq_mid_f": 3150.0, "mic_eq_mid_q": 1.400,
-    "mic_eq_hi": 0.0, "mic_eq_hi_f": 8000.0, "mic_eq_hi_q": 0.707,
-    "mic_gate_enabled": False,
-    "mic_gate_thr": -42.0,
-    "mic_gate_range": -30.0,
-    "mic_lvl_enabled": False,
-    "mic_lim_enabled": False,
-    "mic_plosive_sc": True,
-    "mic_sib_sc": True,
-    "mic_lvl_thr": -20.0,
-    "mic_pk_thr": -12.0,
-    "mic_pre_db": 0.0,
-    "mic_out_enabled": True,
-    "mic_gain_db": 0.0,
-    "mic_brickwall_enabled": True,
-    "active_profile": "Apple-Like",
-    **PRESETS["Apple-Like"],
-    "user_profiles": {
-        "User 1": json.loads(json.dumps(PRESETS["Apple-Like"])),
-        "User 2": json.loads(json.dumps(PRESETS["Workstation"])),
-    },
-}
-
-# ==============================================================================
-# 2. Subprocess Helpers & 4-Anchor VarEQ Equal-Loudness Math
-# ==============================================================================
-def run_cmd(cmd, check=False):
-    try:
-        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
-    except subprocess.CalledProcessError:
-        if check:
-            raise
-        return ""
-
-def compute_vareq(vol_pct, vareq_on, depth_pct=100.0):
-    v = max(0.0, min(100.0, vol_pct)) / 100.0
-    if not vareq_on:
-        return 75.0, 115.0, 0.0, 200.0, 0.0, 0.0
-    # Piecewise-linear interpolation across AID22 VarEQ 4 anchors (6.2%, 31.2%, 56.2%, 81.2% -> 100%)
-    if v <= 0.062:
-        hpf, lo_f, lo_db, mid_f, mid_db, hi_db = 55.0, 165.0, 16.0, 200.0, 0.0, 8.0
-    elif v <= 0.312:
-        t = (v - 0.062) / 0.250
-        hpf    = 55.0
-        lo_f   = 165.0 - 45.0 * t
-        lo_db  = 16.0 - 9.5 * t
-        mid_f  = 200.0
-        mid_db = -2.0 * t
-        hi_db  = 8.0 - 5.0 * t
-    elif v <= 0.562:
-        t = (v - 0.312) / 0.250
-        hpf    = 55.0
-        lo_f   = 120.0 - 15.0 * t
-        lo_db  = 6.5 - 2.0 * t
-        mid_f  = 200.0
-        mid_db = -2.0
-        hi_db  = 3.0 - 1.5 * t
-    elif v <= 0.812:
-        t = (v - 0.562) / 0.250
-        hpf    = 55.0 + 15.0 * t
-        lo_f   = 105.0
-        lo_db  = 4.5 - 10.5 * t
-        mid_f  = 200.0 + 30.0 * t
-        mid_db = -2.0 + 0.5 * t
-        hi_db  = 1.5 - 4.5 * t
-    else:
-        t = (v - 0.812) / 0.188
-        hpf    = 70.0
-        lo_f   = 105.0
-        lo_db  = -6.0
-        mid_f  = 230.0
-        mid_db = -1.5
-        hi_db  = -3.0 - 1.0 * t
-    sc = max(0.0, min(1.5, depth_pct / 100.0))
-    return hpf, lo_f, lo_db * sc, mid_f, mid_db * sc, hi_db * sc
-
-# ==============================================================================
-# 3. PipeWire Filter-Chain Controller & Event Listener
-# ==============================================================================
-class DspController(QObject):
+class DspController(QObject, DspEngine):
     state_changed = pyqtSignal(str, bool)
 
-    def __init__(self):
-        super().__init__()
-        self.config = self.load_config()
-        self.node_id = None
-        self.mic_node_id = None
-        self._last_mic_param_str = ""
-        self.mode = "unknown"
-        self.last_vol = 65.0
-        self.last_hpf = 60.3
-        self.last_lo_db = 2.92
-        self.last_hi_db = -0.08
-        self.last_side_g = 0.0
-        self._last_param_str = ""
-        self._lock = threading.Lock()
-        self._stop_event = threading.Event()
-        self._ev_timer = None
-        self._post_timer = None
-
-    def load_config(self):
-        cfg = json.loads(json.dumps(DEFAULT_CONFIG))
-        try:
-            if CONFIG_FILE.exists():
-                raw = json.loads(CONFIG_FILE.read_text())
-                for k, v in raw.items():
-                    if k in cfg and k != "user_profiles":
-                        if k == "tone2_bands" and isinstance(v, list) and (len(v) != 8 or abs(v[0][0] - 3119.27) < 5.0):
-                            v = [list(b) for b in TONE2_APPLE]
-                        cfg[k] = v
-                if isinstance(raw.get("user_profiles"), dict):
-                    for slot in ("User 1", "User 2"):
-                        if isinstance(raw["user_profiles"].get(slot), dict):
-                            cfg["user_profiles"][slot].update(raw["user_profiles"][slot])
-                            tb = cfg["user_profiles"][slot].get("tone2_bands")
-                            if not isinstance(tb, list) or len(tb) != 8 or abs(tb[0][0] - 3119.27) < 5.0:
-                                base = "Workstation" if slot == "User 2" else "Apple-Like"
-                                cfg["user_profiles"][slot] = json.loads(json.dumps(PRESETS[base]))
-        except Exception:
-            pass
-        return cfg
-
-    def save_config(self):
-        try:
-            CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-            clean = {k: v for k, v in self.config.items() if not k.startswith("_")}
-            CONFIG_FILE.write_text(json.dumps(clean, indent=2) + "\n")
-        except Exception:
-            pass
-
-    def apply_profile(self, name):
-        self.config["active_profile"] = name
-        src = PRESETS.get(name) or self.config["user_profiles"].get(name)
-        if src:
-            for k, v in src.items():
-                self.config[k] = [list(x) if isinstance(x, list) else x for x in v] if isinstance(v, list) else v
-        self.save_config()
-        self.sync(force_routing=False)
-
-    def save_user_profile(self):
-        slot = self.config["active_profile"]
-        if slot in ("User 1", "User 2"):
-            self.config["user_profiles"][slot] = {
-                k: ([list(x) if isinstance(x, list) else x for x in self.config[k]] if isinstance(self.config[k], list) else self.config[k])
-                for k in PRESETS["Apple-Like"]
-            }
-            self.save_config()
-
-    def find_node_id_by_name(self, target_name):
-        out = run_cmd(["pw-cli", "ls", "Node"])
-        cid = None
-        for line in out.splitlines():
-            m = re.match(r"^\s*id\s+(\d+),", line)
-            if m:
-                cid = m.group(1)
-            elif cid and target_name in line:
-                return cid
-        return None
-
-    def find_filter_node_id(self):
-        return self.find_node_id_by_name(DSP_SINK_NAME)
-
-    def move_all_source_outputs_to(self, src_name):
-        for line in run_cmd(["pactl", "list", "short", "source-outputs"]).splitlines():
-            parts = line.split()
-            if parts and "macbook12" not in line:
-                run_cmd(["pactl", "move-source-output", parts[0], src_name])
-
-    def get_hw_sink_and_port(self):
-        out = run_cmd(["pactl", "list", "sinks"])
-        cur, port = None, PORT_SPEAKERS
-        for line in out.splitlines():
-            if line.startswith("\tName: "):
-                n = line.split(":", 1)[1].strip()
-                cur = n if n.startswith(HW_SINK_PREFIX) else None
-            elif cur and "Active Port:" in line:
-                return cur, line.split(":", 1)[1].strip()
-        return cur, port
-
-    def move_all_streams_to(self, sink_name):
-        for line in run_cmd(["pactl", "list", "short", "sink-inputs"]).splitlines():
-            parts = line.split()
-            if parts:
-                run_cmd(["pactl", "move-sink-input", parts[0], sink_name])
-
-    def apply_params(self, vol_pct):
-        if not self.node_id:
-            self.node_id = self.find_filter_node_id()
-        if not self.node_id:
-            return
-        v_hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"], float(self.config.get("vareq_depth", 100.0)))
-        hpf = max(v_hpf, float(self.config.get("hpf_freq", 55.0))) if self.config.get("hpf_enabled", True) else 10.0
-        xo_on = bool(self.config.get("xo_enabled", True))
-        xo_f = float(self.config.get("xo_freq", 2250.0))
-        hf_xo, lf_xo = (xo_f, xo_f) if xo_on else (120.0, 20000.0)
-        self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
-
-        lin_vol = 0.0 if vol_pct <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
-        side_g = (0.85 * (max(0.0, min(12.0, self.config["width_db"])) / 12.0)) if self.config["width_enabled"] else 0.0
-        self.last_side_g = side_g
-
-        norm_wet = 1.00 if self.config["norm_enabled"] else 0.0
-        vb_lin = ((max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.45) if self.config.get("virtbass_enabled", True) else 0.0
-
-        # Keep mvol post-dynamics for 32-bit float headroom, but offset Apple AID22 Comp thresholds
-        # by -vol_db so Comp engages at the exact same acoustic level per volume tick as macOS.
-        vol_db = -26.0 * (1.0 - (max(0.0, min(100.0, vol_pct)) / 100.0))
-        comp_on = bool(self.config.get("comp_enabled", True))
-        x1, x2, x3 = [float(v) for v in self.config.get("mb_xovers", [180.18, 1147.32, 6794.81])]
-        thrs = [float(v) for v in self.config.get("mb_thr", [-22.46, -15.88, -15.04, -15.13])]
-        rats = [float(v) for v in self.config.get("mb_rat", [3.4, 2.8, 1.6, 1.8])]
-        mks = [float(v) for v in self.config.get("mb_mk", [3.0, 0.0, 1.1, 1.0])]
-        solos = self.config.get("mb_solo", [False, False, False, False])
-        mutes = self.config.get("mb_mute", [False, False, False, False])
-        any_solo = any(solos)
-        band_g = [0.71 if ((solos[i] if any_solo else not mutes[i])) else 0.0 for i in range(4)]
-        mb_xo_str = (
-            f'"mb1_lp1_L:Freq" {x1:.2f} "mb1_lp2_L:Freq" {x1:.2f} "mb1_lp1_R:Freq" {x1:.2f} "mb1_lp2_R:Freq" {x1:.2f} '
-            f'"mb2_hp1_L:Freq" {x1:.2f} "mb2_hp2_L:Freq" {x1:.2f} "mb2_hp1_R:Freq" {x1:.2f} "mb2_hp2_R:Freq" {x1:.2f} '
-            f'"mb2_lp1_L:Freq" {x2:.2f} "mb2_lp2_L:Freq" {x2:.2f} "mb2_lp1_R:Freq" {x2:.2f} "mb2_lp2_R:Freq" {x2:.2f} '
-            f'"mb3_hp1_L:Freq" {x2:.2f} "mb3_hp2_L:Freq" {x2:.2f} "mb3_hp1_R:Freq" {x2:.2f} "mb3_hp2_R:Freq" {x2:.2f} '
-            f'"mb3_lp1_L:Freq" {x3:.2f} "mb3_lp2_L:Freq" {x3:.2f} "mb3_lp1_R:Freq" {x3:.2f} "mb3_lp2_R:Freq" {x3:.2f} '
-            f'"mb4_hp1_L:Freq" {x3:.2f} "mb4_hp2_L:Freq" {x3:.2f} "mb4_hp1_R:Freq" {x3:.2f} "mb4_hp2_R:Freq" {x3:.2f}'
-        )
-        mb_sum_str = " ".join(f'"mb_sum_L:Gain {i+1}" {band_g[i]:.2f} "mb_sum_R:Gain {i+1}" {band_g[i]:.2f}' for i in range(4))
-        mb_params = mb_xo_str + " " + mb_sum_str + " " + " ".join(
-            f'"mb{i+1}_sc4:Threshold level (dB)" {max(-40.0, min(0.0, thrs[i] - vol_db)):.2f} "mb{i+1}_sc4:Ratio (1:n)" {rats[i]:.2f} "mb{i+1}_sc4:Makeup gain (dB)" {mks[i]:.2f}'
-            for i in range(4)
-        )
-        dry_g, wet_g = (0.0, 1.0) if comp_on else (1.0, 0.0)
-
-        parts = [
-            f'"norm_sc4:Threshold level (dB)" {float(self.config.get("norm_thr", -12.0)):.1f} "norm_mix_L:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_L:Gain 2" {norm_wet:.3f}',
-            f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
-            f'"hp1_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f} "fl_xo1:Freq" {hf_xo:.1f} "fr_xo1:Freq" {hf_xo:.1f} "rl_xo1:Freq" {lf_xo:.1f} "rr_xo1:Freq" {lf_xo:.1f}',
-            f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
-            f'"vareq_lo_L:Freq" {lo_f:.2f} "vareq_lo_R:Freq" {lo_f:.2f} "vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
-            f'"vareq_mid_L:Freq" {mid_f:.2f} "vareq_mid_R:Freq" {mid_f:.2f} "vareq_mid_L:Gain" {mid_db:.3f} "vareq_mid_R:Gain" {mid_db:.3f}',
-            f'"vareq_hi_L:Gain" {hi_db:.3f} "vareq_hi_R:Gain" {hi_db:.3f}',
-            f'"comp_mix_L:Gain 1" {dry_g:.1f} "comp_mix_L:Gain 2" {wet_g:.1f}',
-            f'"comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
-            mb_params,
-            f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
-            f'"cf_hf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -12.50 - vol_db)):.2f}',
-            f'"buzz_lf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -6.18 - vol_db)):.2f}',
-            f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f}',
-            f'"vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
-        ]
-        t3_en = bool(self.config.get("tone3_enabled", True))
-        parts.append(" ".join(f'"{n}:Gain" {g if t3_en else 0.0:.2f}' for n, g in TONE3_DRIVER_GAINS))
-        for idx, (freq, q_val, gain) in enumerate(self.config["tone2_bands"], start=1):
-            parts.append(
-                f'"t2_{idx}_L:Freq" {freq:.2f} "t2_{idx}_L:Q" {q_val:.3f} "t2_{idx}_L:Gain" {gain:.2f} '
-                f'"t2_{idx}_R:Freq" {freq:.2f} "t2_{idx}_R:Q" {q_val:.3f} "t2_{idx}_R:Gain" {gain:.2f}'
-            )
-
-        param_str = " ".join(parts)
-        if param_str == self._last_param_str:
-            return
-        try:
-            run_cmd(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {param_str} ] }}"], check=True)
-            self._last_param_str = param_str
-        except subprocess.CalledProcessError:
-            self.node_id = None
-            self._last_param_str = ""
-
-    def apply_mic_params(self):
-        if not self.mic_node_id:
-            self.mic_node_id = self.find_node_id_by_name(DSP_MIC_NODE)
-        if not self.mic_node_id:
-            return
-        bm = self.config.get("mic_beam_mode", "Cardioid")
-        g1, g2, prox = (1.0, -1.0, 12.0) if bm == "Cardioid" else ((1.0, -0.63, 9.5) if bm == "Supercardioid" else (0.5, 0.5, 0.0))
-        hpf = float(self.config.get("mic_hpf_freq", 80.0)) if self.config.get("mic_hpf_enabled", True) else 20.0
-        tm_lo = bool(self.config.get("mic_tm_lo_en", True))
-        tm_lo_g = float(self.config.get("mic_tm_lo_db", 3.0)) if tm_lo else 0.0
-        tm_hi = bool(self.config.get("mic_tm_hi_en", True))
-        tm_hi_f = float(self.config.get("mic_tm_hi_freq", 18500.0))
-        elo, flo, qlo = float(self.config.get("mic_eq_lo", 0.0)), float(self.config.get("mic_eq_lo_f", 160.0)), float(self.config.get("mic_eq_lo_q", 1.200))
-        emid, fmid, qmid = float(self.config.get("mic_eq_mid", 0.0)), float(self.config.get("mic_eq_mid_f", 3150.0)), float(self.config.get("mic_eq_mid_q", 1.400))
-        ehi, fhi, qhi = float(self.config.get("mic_eq_hi", 0.0)), float(self.config.get("mic_eq_hi_f", 8000.0)), 0.707
-        gate_on = bool(self.config.get("mic_gate_enabled", False))
-        gate_thr = float(self.config.get("mic_gate_thr", -42.0))
-        gate_rng = float(self.config.get("mic_gate_range", -30.0))
-        lvl_on = bool(self.config.get("mic_lvl_enabled", False))
-        lim_on = bool(self.config.get("mic_lim_enabled", False))
-        lvl_thr = float(self.config.get("mic_lvl_thr", -20.0))
-        pk_thr = float(self.config.get("mic_pk_thr", -12.0))
-        pl_sc = 130.0 if self.config.get("mic_plosive_sc", True) else 20.0
-        sib_sc = 6.0 if self.config.get("mic_sib_sc", True) else 0.0
-        pre_lin = 10.0 ** (max(0.0, float(self.config.get("mic_pre_db", 0.0))) / 20.0)
-        out_lin = (10.0 ** (max(0.0, float(self.config.get("mic_gain_db", 0.0))) / 20.0)) if self.config.get("mic_out_enabled", True) else 1.0
-        p_str = (
-            f'"mic_hp_FL:Freq" {hpf:.1f} "mic_hp_FR:Freq" {hpf:.1f} "mic_pre_FL:Gain 1" {pre_lin:.4f} "mic_pre_FR:Gain 1" {pre_lin:.4f} '
-            f'"mic_beam:Gain 1" {g1:.3f} "mic_beam:Gain 2" {g2:.3f} "mic_prox:Gain" {prox:.2f} '
-            f'"mic_tm_lo:Gain" {tm_lo_g:.2f} "mic_tm_hi:Freq" {tm_hi_f:.1f} "mic_tm_hi:Gain" {-22.0 if tm_hi else 0.0:.2f} '
-            f'"mic_eq_lo:Freq" {flo:.1f} "mic_eq_lo:Gain" {elo:.2f} "mic_eq_lo:Q" {qlo:.3f} "mic_eq_mid:Freq" {fmid:.1f} "mic_eq_mid:Gain" {emid:.2f} "mic_eq_mid:Q" {qmid:.3f} "mic_eq_hi:Freq" {fhi:.1f} "mic_eq_hi:Gain" {ehi:.2f} "mic_eq_hi:Q" {qhi:.3f} '
-            f'"mic_gate:Threshold (dB)" {gate_thr:.1f} "mic_gate:Range (dB)" {gate_rng:.1f} "mic_gate:Output select (-1 = key listen, 0 = gate, 1 = bypass)" {0 if gate_on else 1} "mic_lvl_sc1:Freq" {pl_sc:.1f} "mic_lvl_sc2:Freq" {pl_sc:.1f} "mic_pk_sc:Gain" {sib_sc:.1f} "mbv_c1:Threshold level (dB)" {lvl_thr:.1f} "mbv_c2:Threshold level (dB)" {lvl_thr:.1f} "mbv_c3:Threshold level (dB)" {lvl_thr - 2.0:.1f} "mic_pk:Threshold level (dB)" {pk_thr:.1f} '
-            f'"mic_lmix:Gain 1" {0.0 if lvl_on else 1.0:.1f} "mic_lmix:Gain 2" {1.0 if lvl_on else 0.0:.1f} '
-            f'"mic_pmix:Gain 1" {0.0 if lim_on else 1.0:.1f} "mic_pmix:Gain 2" {1.0 if lim_on else 0.0:.1f} '
-            f'"mic_gain:Gain 1" {out_lin:.4f} "mic_lim:Limit (dB)" {-1.5 if self.config.get("mic_brickwall_enabled", True) else 0.0:.1f}'
-        )
-        if p_str == self._last_mic_param_str:
-            return
-        try:
-            run_cmd(["pw-cli", "set-param", str(self.mic_node_id), "Props", f"{{ params = [ {p_str} ] }}"], check=True)
-            self._last_mic_param_str = p_str
-        except subprocess.CalledProcessError:
-            self.mic_node_id = None
-            self._last_mic_param_str = ""
-
-    def sync_mic(self, force_routing=False):
-        if force_routing:
-            run_cmd(["amixer", "-c", "0", "sset", "Internal Mic Boost", "2"])
-            run_cmd(["amixer", "-c", "0", "sset", "Capture", "63", "cap"])
-        def_src = run_cmd(["pactl", "get-default-source"])
-        if not self.config.get("mic_enabled", True):
-            if def_src != HW_SOURCE_NAME:
-                run_cmd(["pactl", "set-default-source", HW_SOURCE_NAME])
-                self.move_all_source_outputs_to(HW_SOURCE_NAME)
-            return
-        for ch in ("FL", "FR"):
-            run_cmd(["pw-link", f"{HW_SOURCE_NAME}:capture_{ch}", f"{DSP_MIC_NODE}:input_{ch}"])
-        if force_routing or def_src in ("", HW_SOURCE_NAME, DSP_SOURCE_NAME):
-            if def_src != DSP_SOURCE_NAME:
-                run_cmd(["pactl", "set-default-source", DSP_SOURCE_NAME])
-                self.move_all_source_outputs_to(DSP_SOURCE_NAME)
-        self.apply_mic_params()
-
-    def get_telemetry(self):
-        clients = []
-        cur_app, cur_fmt = "", ""
-        for line in run_cmd(["pactl", "list", "sink-inputs"]).splitlines():
-            s = line.strip()
-            if s.startswith("Sample Specification:"):
-                cur_fmt = s.split(":", 1)[1].strip()
-            elif s.startswith("application.name = "):
-                cur_app = s.split("=", 1)[1].strip().strip('"')
-                if cur_app and "pipewire" not in cur_app.lower():
-                    clients.append(f"  • {cur_app} ({cur_fmt})")
-        client_str = "\n".join(clients) if clients else "  • Idle (No active client streams)"
-        if not self.mic_node_id:
-            self.mic_node_id = self.find_node_id_by_name(DSP_MIC_NODE)
-        hw_sink, port = self.get_hw_sink_and_port()
-        jack = "Speakers (CS4208 4-Ch TDM)" if port == PORT_SPEAKERS else "Analog Headphones (Bypassed)"
-        lin_v = 0.0 if self.last_vol <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (self.last_vol / 100.0))) / 20.0))
-        return {
-            "path": (
-                f"Active Client Streams:\n{client_str}\n\n"
-                f"DSP Input Node:  {DSP_SINK_NAME} (ID {self.node_id or 'N/A'} • 2ch F32LE 44100 Hz)\n"
-                f"DSP Output Node: effect_output.macbook12_dsp (4ch F32LE 44100 Hz)\n"
-                f"Mic Output Node: {DSP_SOURCE_NAME if self.config.get('mic_enabled', True) else HW_SOURCE_NAME} ({'1ch MONO F32LE' if self.config.get('mic_enabled', True) else '2ch Raw FL/FR Bypass'})\n"
-                f"Hardware Target: {hw_sink or 'CS4208'} ({jack})"
-            ),
-            "dsp": (
-                f"Active Profile:       {self.config['active_profile']}\n"
-                f"System Volume:        {self.last_vol:.0f}%  (Post-Dynamics Gain: {lin_v:.2f}x / +10.9 dB Max)\n"
-                f"VarEQ Cutoff & Curve: {self.last_hpf:.1f} Hz HPF | Low {self.last_lo_db:+.2f} dB | High {self.last_hi_db:+.2f} dB\n"
-                f"Active 2-Way Split:   {'2250 Hz' if self.config.get('xo_enabled', True) and self.config.get('xo_freq', 2250.0) == 2250.0 else (f"{self.config.get('xo_freq', 2250.0):.0f} Hz" if self.config.get('xo_enabled', True) else "Full-Range Parallel")} LR2\n"
-                f"HF Outer Stage Mix:   ±{self.last_side_g:.3f}\n"
-                f"Mic Capture DSP:      {'Active' if self.config.get('mic_enabled', True) else 'Bypassed'} • {self.config.get('mic_beam_mode', 'Cardioid')} (Internal Array) • AGC {'On' if self.config.get('mic_lvl_enabled', False) else 'Off'} • Limiter {'On' if self.config.get('mic_lim_enabled', False) else 'Off'}"
-            ),
-            "hw": (
-                f"Codec & Topology:     Cirrus Logic CS4208 • FL (HF) | RL (LF) — RR (LF) | FR (HF)\n"
-                f"Active Output Port:   {jack}\n"
-                f"Hardware Sink Lock:   100% (0 dBFS Unity Gain)\n"
-                f"Driver Protection:    -1.5 dBFS Brickwall Limiters • 0.24s Release"
-            ),
-        }
-
-    def sync(self, force_routing=False):
-        with self._lock:
-            if force_routing or self.mode == "unknown":
-                self.sync_mic(force_routing=force_routing)
-            hw_sink, port = self.get_hw_sink_and_port()
-            default_sink = run_cmd(["pactl", "get-default-sink"])
-
-            if port == PORT_HEADPHONES and hw_sink:
-                if default_sink != hw_sink:
-                    run_cmd(["pactl", "set-default-sink", hw_sink])
-                    self.move_all_streams_to(hw_sink)
-                self.mode = "headphones"
-                self.state_changed.emit("Headphones Bypass", False)
-                return
-
-            if not self.config["dsp_enabled"]:
-                if hw_sink and default_sink != hw_sink:
-                    run_cmd(["pactl", "set-default-sink", hw_sink])
-                    self.move_all_streams_to(hw_sink)
-                self.mode = "bypassed"
-                self.state_changed.emit("Off", False)
-                return
-
-            if hw_sink:
-                dsp_muted = "yes" in run_cmd(["pactl", "get-sink-mute", DSP_SINK_NAME]).lower()
-                run_cmd(["pactl", "set-sink-mute", hw_sink, "1" if dsp_muted else "0"])
-                run_cmd(["pactl", "set-sink-volume", hw_sink, "100%", "100%", "100%", "100%"])
-
-            if force_routing or self.mode in ("headphones", "bypassed", "unknown"):
-                if default_sink in ("", hw_sink, DSP_SINK_NAME):
-                    run_cmd(["pactl", "set-default-sink", DSP_SINK_NAME])
-                    self.move_all_streams_to(DSP_SINK_NAME)
-                    default_sink = DSP_SINK_NAME
-                self.mode = "speakers"
-
-            if default_sink != DSP_SINK_NAME:
-                self.state_changed.emit("External Output", False)
-                return
-
-            m = re.search(r"(\d+)%", run_cmd(["pactl", "get-sink-volume", DSP_SINK_NAME]))
-            vol = float(m.group(1)) if m else 75.0
-            self.apply_params(vol)
-            self.state_changed.emit(self.config["active_profile"], True)
-
-    def start_listener(self):
-        def _watch():
-            while not self._stop_event.is_set():
-                proc = subprocess.Popen(["pactl", "subscribe"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
-                try:
-                    for line in proc.stdout:
-                        if self._stop_event.is_set():
-                            break
-                        if "on sink" in line or "on card" in line or "on server" in line:
-                            is_card = ("on card" in line or "on server" in line)
-                            is_route = is_card or ("new" in line) or ("remove" in line)
-                            if is_card:
-                                self.node_id = None; self.mic_node_id = None
-                                self._last_param_str = ""; self._last_mic_param_str = ""
-                            if self._ev_timer:
-                                self._ev_timer.cancel()
-                            self._ev_timer = threading.Timer(0.08, lambda r=is_route: self.sync(force_routing=r))
-                            self._ev_timer.daemon = True; self._ev_timer.start()
-                            if is_card:
-                                if self._post_timer:
-                                    self._post_timer.cancel()
-                                self._post_timer = threading.Timer(0.38, lambda: self.sync(force_routing=True))
-                                self._post_timer.daemon = True; self._post_timer.start()
-                finally:
-                    proc.terminate()
-                if not self._stop_event.is_set():
-                    self.node_id = None
-                    self.mic_node_id = None
-                    self._last_param_str = ""
-                    self._last_mic_param_str = ""
-                    self._stop_event.wait(1.0)
-                    self.sync(force_routing=True)
-
-        threading.Thread(target=_watch, daemon=True).start()
-
-    def stop(self):
-        self._stop_event.set()
+    def __init__(self, force_hw: bool = False):
+        QObject.__init__(self)
+        DspEngine.__init__(self, force_hw=force_hw)
+        self.on_state_callbacks.append(self.state_changed.emit)
 
 # ==============================================================================
 # 4. PyQt6 Control Window & System Tray UI
@@ -1233,7 +721,7 @@ class ControlWindow(QDialog):
         self._meter_rms = self._meter_pk = -60.0
         self._meter_timer.start()
         def _run():
-            src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else HW_SOURCE_NAME
+            src = DSP_SOURCE_NAME if self.ctrl.config.get("mic_enabled", True) else self.ctrl.hw.hw_source_name
             p = subprocess.Popen(
                 ["pw-cat", "--record", "--raw", "--latency", "16ms", "--target", src, "--format", "s16", "--rate", "44100", "--channels", "1", "-"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0
@@ -1815,6 +1303,8 @@ class MacBookDspTray(QSystemTrayIcon):
 
 def main():
     sys.excepthook = lambda *a: None
+    if any(a in ('--version', '-v') for a in sys.argv[1:]):
+        print(f'macbook12-dsp-tray {APP_VERSION}'); return
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
     tray = MacBookDspTray(app)
