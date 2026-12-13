@@ -87,19 +87,23 @@ class DspEngine:
             }
             self.save_config()
 
-    def find_node_id(self, target_name: str):
+    def refresh_node_ids(self):
         cid = None
         for line in _run(["pw-cli", "ls", "Node"]).splitlines():
             m = re.match(r"^\s*id\s+(\d+),", line)
             if m:
                 cid = m.group(1)
-            elif cid and target_name in line:
-                return cid
-        return None
+            elif cid:
+                if DSP_SINK_NAME in line:
+                    self.node_id = cid
+                elif DSP_MIC_NODE in line:
+                    self.mic_node_id = cid
+                if self.node_id and self.mic_node_id:
+                    break
 
     def apply_params(self, vol_pct: float):
         if not self.node_id:
-            self.node_id = self.find_node_id(DSP_SINK_NAME)
+            self.refresh_node_ids()
         if not self.node_id:
             return
         v_hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"], float(self.config.get("vareq_depth", 100.0)))
@@ -190,7 +194,7 @@ class DspEngine:
 
     def apply_mic_params(self):
         if not self.mic_node_id:
-            self.mic_node_id = self.find_node_id(DSP_MIC_NODE)
+            self.refresh_node_ids()
         if not self.mic_node_id:
             return
         bm = self.config.get("mic_beam_mode", "Cardioid")
@@ -248,19 +252,10 @@ class DspEngine:
         self.apply_mic_params()
 
     def get_telemetry(self) -> dict:
-        clients = []
-        cur_app, cur_fmt = "", ""
-        for line in _run(["pactl", "list", "sink-inputs"]).splitlines():
-            s = line.strip()
-            if s.startswith("Sample Specification:"):
-                cur_fmt = s.split(":", 1)[1].strip()
-            elif s.startswith("application.name = "):
-                cur_app = s.split("=", 1)[1].strip().strip('"')
-                if cur_app and "pipewire" not in cur_app.lower():
-                    clients.append(f"  • {cur_app} ({cur_fmt})")
-        client_str = "\n".join(clients) if clients else "  • Idle (No active client streams)"
+        apps = self.pa.get_active_client_apps()
+        client_str = "\n".join(f"  • {a} (F32LE 44100 Hz)" for a in apps) if apps else "  • Idle (No active client streams)"
         if not self.mic_node_id:
-            self.mic_node_id = self.find_node_id(DSP_MIC_NODE)
+            self.refresh_node_ids()
         hw_sink, port = self.pa.get_hw_sink_and_port(self.hw.hw_sink_prefix)
         jack = "Speakers (CS4208 4-Ch TDM)" if port == PORT_SPEAKERS else "Analog Headphones (Bypassed)"
         lin_v = 0.0 if self.last_vol <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (self.last_vol / 100.0))) / 20.0))

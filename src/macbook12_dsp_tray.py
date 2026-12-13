@@ -20,15 +20,12 @@ from PyQt6.QtWidgets import (
 
 from macbook12_dsp import APP_VERSION
 from macbook12_dsp.constants import (
-    ALL_PROFILES, CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG, ICON_DIR,
+    ALL_PROFILES, ICON_DIR,
     ISO_8BAND_FLAT, PRESETS, STATIC_PROFILES, TONE2_APPLE, TONE3_DRIVER_GAINS,
     compute_vareq,
 )
 from macbook12_dsp.engine import DspEngine
-from macbook12_dsp.hardware import (
-    DSP_MIC_NODE, DSP_SINK_NAME, DSP_SOURCE_NAME, PORT_HEADPHONES, PORT_SPEAKERS,
-    UnsupportedHardwareError,
-)
+from macbook12_dsp.hardware import DSP_SOURCE_NAME
 
 TONE2_DISPLAY_ORDER = (0, 1, 2, 3, 4, 5, 6, 7)
 EQ_COLORS = ("#14b8a6", "#f97316", "#eab308", "#22c55e", "#38bdf8", "#a855f7", "#ec4899", "#f43f5e")
@@ -204,7 +201,7 @@ class EqCanvas(QWidget):
             b[1] = max(0.10, min(10.0, round(b[1] + 0.15 * step, 2)))
         self.on_change(commit=True); self.update()
     def paintEvent(self, _):
-        l, t, w, h = self._rect() if hasattr(self, "_rect") else self._r()
+        l, t, w, h = self._r()
         bg_key = (self.width(), self.height(), self.devicePixelRatioF())
         if self._bg_pix is None or self._bg_key != bg_key:
             dpr = self.devicePixelRatioF()
@@ -711,9 +708,6 @@ class ControlWindow(QDialog):
         self.footer_lbl.setStyleSheet("color: palette(mid); font-size: 10px; padding: 0px 2px;")
         root.addWidget(self.footer_lbl)
 
-        self._prof_timer = QTimer(self); self._prof_timer.setSingleShot(True); self._prof_timer.setInterval(150)
-        self._prof_timer.timeout.connect(self._apply_pending_profile)
-        self._pending_profile = None
         self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(50)
         self._sync_timer.timeout.connect(self._flush_sync)
         self._meter_proc = None; self._meter_stop = threading.Event()
@@ -993,11 +987,6 @@ class ControlWindow(QDialog):
         self.ctrl.config["xo_enabled"] = True; self.ctrl.config["xo_freq"] = 2250.0; self.ctrl.config["tone3_enabled"] = True
         self.ctrl.apply_profile(name)
         self.on_sync()
-
-    def _apply_pending_profile(self):
-        if self._pending_profile:
-            self.ctrl.apply_profile(self._pending_profile)
-            self.on_sync()
 
     def _speaker_snapshot(self):
         c = self.ctrl.config

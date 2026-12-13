@@ -216,6 +216,21 @@ class PulseClient:
             cv.values[i] = _PA_VOLUME_NORM
         self._run_op(lambda ctx, sig: self.lib.pa_context_set_sink_volume_by_name(ctx, name.encode(), ct.byref(cv), self._ok_cb(sig), None))
 
+    def get_active_client_apps(self) -> list[str]:
+        apps = []
+        def _list(ctx, sig):
+            def _on_si(c, info, eol, u):
+                if eol or not info:
+                    sig(); return
+                raw = self.lib.pa_proplist_gets(info.contents.proplist, b'application.name') if info.contents.proplist else None
+                name = raw.decode(errors='ignore') if raw else ''
+                if name and 'pipewire' not in name.lower():
+                    apps.append(name)
+            self._cb = _SI_CB(_on_si)
+            return self.lib.pa_context_get_sink_input_info_list(ctx, self._cb, None)
+        self._run_op(_list)
+        return apps
+
     def move_all_sink_inputs(self, sink_name: str):
         idxs = []
         def _list(ctx, sig):

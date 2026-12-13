@@ -21,7 +21,6 @@ class HardwareProfile:
     alsa_card: int
     hw_sink_prefix: str
     hw_source_name: str
-    mic_trim_db: float  # +10.0 dB on MacBook8,1 (AID5 +44 dB vs AID22 +34 dB)
 
 def read_dmi_product_name(dmi_path: Path = Path("/sys/class/dmi/id/product_name")) -> str:
     try:
@@ -72,5 +71,4 @@ def probe_hardware(force: bool = False) -> HardwareProfile:
         alsa_card=card,
         hw_sink_prefix=f"alsa_output.{slot}.",
         hw_source_name=f"alsa_input.{slot}.analog-stereo",
-        mic_trim_db=10.0 if model == "MacBook8,1" else 0.0,
     )
