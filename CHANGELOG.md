@@ -1,6 +1,6 @@
 ## v0.6.0 (2026-12-12)
 
-- **New Dual-Microphone Array Beamformer & Capture DSP (`config/macbook12-mic.conf`):**
+- **New Dual-Microphone Array Beamformer & Capture DSP (`config/macbook12-dsp.conf`):**
   - Introduced a dedicated 2-channel-to-1-channel mono PipeWire capture source (`MacBook 12 Mic DSP`) with selectable `Cardioid` (`FL - FR`), `Supercardioid` (`FL - 0.63*FR`), and `Omni` (`0.5*(FL + FR)`) polar pickup modes and proximity bass compensation.
   - Added a complete studio microphone channel strip: `Pre-Gain` (`0` to `+30 dB`), `High-Pass` filter (`20–200 Hz`), `Noise Gate` (`Threshold` & `Range`), `Tone Conditioning` (`0` to `+12 dB` `Warmth` shelf & `12–20 kHz` `Ultrasonic Notch`), `Multiband AGC` (`Subsonic SC` & `HF De-Esser`), `Peak Limiter (6:1)`, `Output Gain`, and a toggleable `-1.5 dBFS` / `0.0 dBFS` brickwall ceiling.
 - **New Interactive 3-Band Voice EQ & 60 FPS ITU-R LUFS Meter (`Microphone` Tab):**
