@@ -193,3 +193,9 @@ Hardware Capture (3ch CoreAudio Stream: Ch0=Mic1, Ch1=Mic2, Ch2=Software Ref)
 | ~~1~~ | ~~Low-Pass *(Bypassed `Q = 666.667`)*~~ | ~~40.00 Hz~~ | ~~666.667~~ | ~~+0.00 dB~~ |
 | 2 | Shelf (`type = 11`) | 110.00 Hz | 0.707 | +3.00 dB |
 | 3 | Peaking (Bell) | 18500.00 Hz | 1.410 | -22.00 dB |
+
+### Verified Linux Hardware Geometry & Channel Mapping (`MacBook10,1` / `CS4208`)
+- **Physical Placement:** Dual MEMS pinholes (`0.5 mm` diameter) on the **right-hand chassis edge** between the 3.5 mm jack and right hinge.
+- **Caliper Spacing & Transit Delay:** **`13.5 mm`** center-to-center spacing, yielding an endfire acoustic transit delay of $\tau = 13.5\text{ mm} / 343,000\text{ mm/s} = 0.03936\text{ ms}$ ($\approx 1.74\text{ samples}$ at `44.1 kHz`, modeled via an `8.2 kHz` `Q=0.65` fractional allpass filter).
+- **Linux Capture Channel Map (`alsa_input.pci-0000_00_1f.3.analog-stereo`):** **`FL` (`Ch 0`) = Front Pinhole** (closer to palm rest), **`FR` (`Ch 1`) = Rear Pinhole** (closer to hinge).
+- **ALSA Hardware PGA Staging:** `Internal Mic Boost = +20.00 dB` (step 2/2) + `Capture = +12.00 dB` (63/63) + `Digital = 0.00 dB` (`+32.00 dB` total codec gain prior to PipeWire `0.0 dB` unity `Pre-Gain`).

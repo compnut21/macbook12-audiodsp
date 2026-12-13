@@ -1,3 +1,13 @@
+## v0.6.0 (2026-12-12)
+
+- **Dual-Microphone Array Beamformer & Studio Capture DSP (`config/macbook12-mic.conf`):**
+  - Added dedicated 2-channel-to-1-channel mono PipeWire capture graph (`MacBook 12 Mic DSP`) with `Cardioid` (`FL - FR`), `Supercardioid` (`FL - 0.63*FR`), and `Omni` (`0.5*(FL + FR)`) polar beamformer modes, proximity bass compensation, and `20–200 Hz` sliding High-Pass Filter.
+  - Added `Tone Conditioning` (`0.0 to +12.0 dB` low-end `Warmth` shelf & `12–20 kHz` `-22 dB` `Ultrasonic Notch`), `Noise Gate` (`Threshold` & `Range`), `3-Band Voice EQ` (`20 Hz – 20 kHz`), `Multiband AGC` (`Subsonic SC` + `HF De-Esser`), `Peak Limiter (6:1)`, and toggleable `-1.5 dBFS` / `0.0 dBFS` final brickwall ceiling.
+- **Unified 4-Tab Mastering Console UI (`Speakers` | `Headphones` | `Microphone` | `Advanced`):**
+  - Upgraded both EQ analyzers (`EqCanvas` & `MicCanvas`) to a `20 Hz – 20 kHz` 3-decade grid (`-6` to `+12 dB` display, `±12 dB` adjustable range, `Q 0.10–10.00`), custom `ClickSlider` bar faders with `0.1 dB` / `0.01×` precision, and dynamic `Band X • Scroll: Freq/Gain/Q` badges.
+  - Added `Subsonic HPF` (`Tone1`, `20–100 Hz`), macro `Threshold Offset` & `Ratio Multiplier` sliders synced with the 4-band compressor, per-band compressor `R / S / M` controls, and a 60 FPS ITU-R LUFS / peak-hold meter.
+  - Added dirty-state `*` tracking on modified profiles with one-click saving to `User 1` / `User 2` and retuned `Music`, `Movie`, `Broadcast`, and `Workstation` presets.
+
 ## v0.5.0 (2026-12-12)
 
 - **Official Apple `D20` (`AID22`) Acoustic Baseline:**
