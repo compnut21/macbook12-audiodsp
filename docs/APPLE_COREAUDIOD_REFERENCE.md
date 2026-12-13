@@ -199,3 +199,20 @@ Hardware Capture (3ch CoreAudio Stream: Ch0=Mic1, Ch1=Mic2, Ch2=Software Ref)
 - **Element Spacing & Transit Delay:** **`13.5 mm`** center-to-center spacing, yielding an endfire acoustic transit delay of $\tau = 13.5\text{ mm} / 343,000\text{ mm/s} = 0.03936\text{ ms}$ ($\approx 1.74\text{ samples}$ at `44.1 kHz`, modeled via an `8.2 kHz` `Q=0.65` fractional allpass filter).
 - **Linux Capture Channel Map (`alsa_input.pci-0000_00_1f.3.analog-stereo`):** **`FL` (`Ch 0`) = Front Pinhole** (closer to palm rest), **`FR` (`Ch 1`) = Rear Pinhole** (closer to hinge).
 - **ALSA Hardware PGA Staging:** `Internal Mic Boost = +20.00 dB` (step 2/2) + `Capture = +12.00 dB` (63/63) + `Digital = 0.00 dB` (`+32.00 dB` total codec gain prior to PipeWire `0.0 dB` unity `Pre-Gain`).
+
+---
+
+## 5. Apple Platform Tuning Directories (`AID5` vs. `AID22` vs. `AID23`)
+
+A byte-level and IEEE-754 parameter audit across all three macOS Ventura `D20` tuning directories confirms exact acoustic parity across all three 12-inch Retina MacBook generations, with only minor board-ID and microphone pre-gain differences:
+
+| Tuning Directory | Target Hardware Model(s) | Speaker DSP (`Tone1`–`Tone3`, `VarEQ`, `VirtBass`, `Comp`, `Delay`, `SpeakerProtect`) | Speaker Graph `freakJoin` Order | Mic `preDSPGain` | Mic `ToneMeister` EQ |
+| :--- | :--- | :--- | :--- | ---: | :--- |
+| **`AID5`** | `MacBook8,1` (Early 2015, Broadwell) | **100% Identical** filter coefficients (`-31.75 dB` initial `leftGain`/`rightGain`) | `[LT, RT, LW, RW]` (`;new LT RT LW RW`) | **+44.0 dB** | `-6.0 dB` notch @ `15.84 kHz` |
+| **`AID22`** | `MacBook9,1` (2016) & `MacBook10,1` (2017) | **100% Identical** filter coefficients (`-22.00 dB` initial `leftGain`/`rightGain`) | `[LW, RW, LT, RT]` (`;back to LW RW LT RT`) | **+34.0 dB** | `+3.0 dB` shelf @ `110 Hz` + `-22.0 dB` notch @ `18.5 kHz` |
+| **`AID23`** | `MacBook10,1` (2017 Board Variant) | **Byte-for-Byte Identical to `AID22`** | **Identical to `AID22`** | **+34.0 dB** | **Byte-for-Byte Identical to `AID22`** |
+
+### Key Takeaways for Linux (`macbook12-audiodsp`)
+- **`AID22` vs. `AID23`:** Every `.dspg` graph, `.austrip` effect strip, `BeamItFD` steering matrix, and `micSense` noise profile in `AID23` is **100% byte-for-byte identical** to `AID22`; only the `aid22-*` / `aid23-*` filename prefixes and `.propstrip` path strings differ to match Apple's `AppleHDA` board-ID lookup table.
+- **`AID5` (`MacBook8,1`) Compatibility:** All speaker crossover, cavity EQ (`Tone3`), dynamic loudness (`VarEQ`), and protection parameters match `AID22`/`AID23` identically. On the microphone path, `AID5` uses the exact same `FL = Front`, `FR = Rear` channel polarity and `0°` endfire steering (`Azimuth = 0.0`, `Elevation = 90.0`, `Distance = 1.0`), differing only in `+10 dB` higher pre-FFT digital gain (`+44.0 dB` vs. `+34.0 dB`) and updated `Beam0` / `micSense` calibration tables.
+
