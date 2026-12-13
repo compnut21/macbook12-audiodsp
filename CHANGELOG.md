@@ -1,12 +1,15 @@
 ## v0.6.0 (2026-12-12)
 
-- **Dual-Microphone Array Beamformer & Studio Capture DSP (`config/macbook12-mic.conf`):**
-  - Added dedicated 2-channel-to-1-channel mono PipeWire capture graph (`MacBook 12 Mic DSP`) with `Cardioid` (`FL - FR`), `Supercardioid` (`FL - 0.63*FR`), and `Omni` (`0.5*(FL + FR)`) polar beamformer modes, proximity bass compensation, and `20–200 Hz` sliding High-Pass Filter.
-  - Added `Tone Conditioning` (`0.0 to +12.0 dB` low-end `Warmth` shelf & `12–20 kHz` `-22 dB` `Ultrasonic Notch`), `Noise Gate` (`Threshold` & `Range`), `3-Band Voice EQ` (`20 Hz – 20 kHz`), `Multiband AGC` (`Subsonic SC` + `HF De-Esser`), `Peak Limiter (6:1)`, and toggleable `-1.5 dBFS` / `0.0 dBFS` final brickwall ceiling.
-- **Unified 4-Tab Mastering Console UI (`Speakers` | `Headphones` | `Microphone` | `Advanced`):**
-  - Upgraded both EQ analyzers (`EqCanvas` & `MicCanvas`) to a `20 Hz – 20 kHz` 3-decade grid (`-6` to `+12 dB` display, `±12 dB` adjustable range, `Q 0.10–10.00`), custom `ClickSlider` bar faders with `0.1 dB` / `0.01×` precision, and dynamic `Band X • Scroll: Freq/Gain/Q` badges.
-  - Added `Subsonic HPF` (`Tone1`, `20–100 Hz`), macro `Threshold Offset` & `Ratio Multiplier` sliders synced with the 4-band compressor, per-band compressor `R / S / M` controls, and a 60 FPS ITU-R LUFS / peak-hold meter.
-  - Added dirty-state `*` tracking on modified profiles with one-click saving to `User 1` / `User 2` and retuned `Music`, `Movie`, `Broadcast`, and `Workstation` presets.
+- **New Dual-Microphone Array Beamformer & Capture DSP (`config/macbook12-mic.conf`):**
+  - Introduced a dedicated 2-channel-to-1-channel mono PipeWire capture source (`MacBook 12 Mic DSP`) with selectable `Cardioid` (`FL - FR`), `Supercardioid` (`FL - 0.63*FR`), and `Omni` (`0.5*(FL + FR)`) polar pickup modes and proximity bass compensation.
+  - Added a complete studio microphone channel strip: `Pre-Gain` (`0` to `+30 dB`), `High-Pass` filter (`20–200 Hz`), `Noise Gate` (`Threshold` & `Range`), `Tone Conditioning` (`0` to `+12 dB` `Warmth` shelf & `12–20 kHz` `Ultrasonic Notch`), `Multiband AGC` (`Subsonic SC` & `HF De-Esser`), `Peak Limiter (6:1)`, `Output Gain`, and a toggleable `-1.5 dBFS` / `0.0 dBFS` brickwall ceiling.
+- **New Interactive 3-Band Voice EQ & 60 FPS ITU-R LUFS Meter (`Microphone` Tab):**
+  - Added a live `20 Hz – 20 kHz` 3-band parametric Voice EQ (`±12 dB`, `Q 0.10–10.00`) with presets (`Voice EQ Flat`, `Broadcast Presence`, `Warm Podcast`), draggable nodes, and a `Freq / Gain / Q` fine-tune inspector.
+  - Added a real-time 60 FPS ITU-R BS.1770 LUFS and peak-hold meter (`-60` to `0 dBFS`) with a `-18` to `-14 LUFS` broadcast target bracket.
+- **Speakers Console Expansion & Profile Workflow (`Speakers` Tab):**
+  - Expanded the Speaker EQ graph from `60 Hz` down to a full `20 Hz – 20 kHz` 3-decade grid, added a toggleable `Subsonic HPF` (`Tone1`, `20–100 Hz`), and added `0.1 dB` / `0.01×` precision faders across all dynamics and threshold controls.
+  - Added macro `Threshold Offset` and `Ratio Multiplier` sliders synced to the 4-band compressor alongside per-band `R / S / M` controls.
+  - Added dirty-state `*` tracking on modified profiles (`Save` / `Load` bar) with one-click saving to `User 1` / `User 2`, plus retuned `Music`, `Movie`, `Broadcast`, and `Workstation` presets.
 
 ## v0.5.0 (2026-12-12)
 
