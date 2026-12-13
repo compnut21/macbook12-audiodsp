@@ -703,7 +703,7 @@ class ControlWindow(QDialog):
         self._prof_timer = QTimer(self); self._prof_timer.setSingleShot(True); self._prof_timer.setInterval(150)
         self._prof_timer.timeout.connect(self._apply_pending_profile)
         self._pending_profile = None
-        self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(35)
+        self._sync_timer = QTimer(self); self._sync_timer.setSingleShot(True); self._sync_timer.setInterval(50)
         self._sync_timer.timeout.connect(self._flush_sync)
         self._meter_proc = None; self._meter_stop = threading.Event()
         self._meter_rms = -60.0; self._meter_pk = -60.0
