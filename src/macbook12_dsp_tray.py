@@ -11,7 +11,7 @@ import threading
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PyQt6.QtCore import QObject, QPointF, Qt, QTimer, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QDialog, QFrame,
     QHBoxLayout, QLabel, QListWidget, QMenu, QPushButton,
@@ -155,6 +155,8 @@ class EqCanvas(QWidget):
     def __init__(self, ctrl, on_change):
         super().__init__(); self.ctrl, self.on_change, self.sel_disp, self.dragging, self.active_param = ctrl, on_change, 0, None, "gain"
         self._drag_cache = None
+        self._bg_pix = None
+        self._bg_key = None
         self.setMinimumHeight(145)
     def _r(self): return 36, 6, self.width() - 46, self.height() - 22
     def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(20.0, min(20000.0, f)) / 20.0) / _LOG_SPAN)
@@ -202,16 +204,25 @@ class EqCanvas(QWidget):
             b[1] = max(0.10, min(10.0, round(b[1] + 0.15 * step, 2)))
         self.on_change(commit=True); self.update()
     def paintEvent(self, _):
-        p = QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); l, t, w, h = self._r()
-        p.fillRect(self.rect(), QColor("#111318")); p.fillRect(l, t, w, h, QColor("#171a21")); p.setFont(QFont("Sans", 8))
-        for f in GRID_F:
-            x = int(self._fx(f)); p.setPen(QPen(QColor("#262b36"), 1)); p.drawLine(x, t, x, t + h)
-            p.setPen(QColor("#8b95a5")); p.drawText(x - 15, t + h + 3, 30, 14, Qt.AlignmentFlag.AlignCenter, f"{f // 1000}k" if f >= 1000 else str(f))
-        for db in GRID_DB:
-            y = int(self._dy(db)); p.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); p.drawLine(l, y, l + w, y)
-            p.setPen(QColor("#8b95a5")); p.drawText(2, y - 7, 30, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+        l, t, w, h = self._rect() if hasattr(self, "_rect") else self._r()
+        bg_key = (self.width(), self.height(), self.devicePixelRatioF())
+        if self._bg_pix is None or self._bg_key != bg_key:
+            dpr = self.devicePixelRatioF()
+            pix = QPixmap(int(self.width() * dpr), int(self.height() * dpr))
+            pix.setDevicePixelRatio(dpr)
+            gp = QPainter(pix); gp.fillRect(self.rect(), QColor("#111318")); gp.fillRect(l, t, w, h, QColor("#171a21")); gp.setFont(QFont("Sans", 8))
+            for f in GRID_F:
+                x = int(self._fx(f)); gp.setPen(QPen(QColor("#262b36"), 1)); gp.drawLine(x, t, x, t + h)
+                gp.setPen(QColor("#8b95a5")); gp.drawText(x - 15, t + h + 3, 30, 14, Qt.AlignmentFlag.AlignCenter, f"{f // 1000}k" if f >= 1000 else str(f))
+            for db in GRID_DB:
+                y = int(self._dy(db)); gp.setPen(QPen(QColor("#3b4252" if db == 0 else "#262b36"), 1.5 if db == 0 else 1)); gp.drawLine(l, y, l + w, y)
+                gp.setPen(QColor("#8b95a5")); gp.drawText(2, y - 7, 30, 14, Qt.AlignmentFlag.AlignRight, f"{db:+d}")
+            gp.end()
+            self._bg_pix, self._bg_key = pix, bg_key
+        p = QPainter(self); p.drawPixmap(0, 0, self._bg_pix); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         bands = self.ctrl.config["tone2_bands"]
-        for di, slot in enumerate(TONE2_DISPLAY_ORDER):
+        iter_bands = ((self.sel_disp, TONE2_DISPLAY_ORDER[self.sel_disp]),) if self.dragging is not None else tuple(enumerate(TONE2_DISPLAY_ORDER))
+        for di, slot in iter_bands:
             f0, q, g = bands[slot]
             if abs(g) < 0.05 and di != self.sel_disp: continue
             path = QPainterPath()

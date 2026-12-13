@@ -1,6 +1,6 @@
 """Headless PipeWire DSP Engine — zero PyQt6 dependency."""
 
-import json, re, subprocess, threading
+import json, queue, re, subprocess, threading
 from .constants import CONFIG_DIR, CONFIG_FILE, DEFAULT_CONFIG, PRESETS, TONE2_APPLE, TONE3_DRIVER_GAINS, compute_vareq
 from .hardware import DSP_MIC_NODE, DSP_SINK_NAME, DSP_SOURCE_NAME, PORT_HEADPHONES, PORT_SPEAKERS, probe_hardware
 from .pulse import PulseClient
@@ -32,8 +32,7 @@ class DspEngine:
         self._stop_event = threading.Event()
         self._ev_timer = None
         self._post_timer = None
-        self._pw_pending = None
-        self._pw_cond = threading.Condition()
+        self._pw_q = queue.SimpleQueue()
         self.on_state_callbacks = []
         threading.Thread(target=self._pw_worker, daemon=True).start()
 
@@ -166,110 +165,19 @@ class DspEngine:
         self._enqueue_pw_params(self.node_id, param_str)
 
     def _enqueue_pw_params(self, nid: str, p_str: str):
-        with self._pw_cond:
-            self._pw_pending = (str(nid), p_str)
-            self._pw_cond.notify()
+        self._pw_q.put((str(nid), p_str))
 
     def _pw_worker(self):
         while not self._stop_event.is_set():
-            with self._pw_cond:
-                while self._pw_pending is None and not self._stop_event.is_set():
-                    self._pw_cond.wait(timeout=0.5)
-                if self._stop_event.is_set():
-                    return
-                item = self._pw_pending
-                self._pw_pending = None
-            if item:
-                nid, p_str = item
+            try:
+                item = self._pw_q.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            while not self._pw_q.empty():
                 try:
-                    _run(["pw-cli", "set-param", nid, "Props", f"{{ params = [ {p_str} ] }}"], check=True)
-                except subprocess.CalledProcessError:
-                    if nid == str(self.node_id):
-                        self.node_id = None; self._last_param_str = ""
-                    elif nid == str(self.mic_node_id):
-                        self.mic_node_id = None; self._last_mic_param_str = ""
-
-    def apply_params(self, vol_pct: float):
-        if not self.node_id:
-            self.node_id = self.find_node_id(DSP_SINK_NAME)
-        if not self.node_id:
-            return
-        v_hpf, lo_f, lo_db, mid_f, mid_db, hi_db = compute_vareq(vol_pct, self.config["vareq_enabled"], float(self.config.get("vareq_depth", 100.0)))
-        hpf = max(v_hpf, float(self.config.get("hpf_freq", 55.0))) if self.config.get("hpf_enabled", True) else 10.0
-        xo_on = bool(self.config.get("xo_enabled", True))
-        xo_f = float(self.config.get("xo_freq", 2250.0))
-        hf_xo, lf_xo = (xo_f, xo_f) if xo_on else (120.0, 20000.0)
-        self.last_vol, self.last_hpf, self.last_lo_db, self.last_hi_db = vol_pct, hpf, lo_db, hi_db
-
-        lin_vol = 0.0 if vol_pct <= 0.5 else 3.5 * (10.0 ** ((-26.0 * (1.0 - (vol_pct / 100.0))) / 20.0))
-        side_g = (0.85 * (max(0.0, min(12.0, self.config["width_db"])) / 12.0)) if self.config["width_enabled"] else 0.0
-        self.last_side_g = side_g
-
-        norm_wet = 1.00 if self.config["norm_enabled"] else 0.0
-        vb_lin = ((max(0.0, min(100.0, self.config["virtbass_pct"])) / 100.0) * 0.45) if self.config.get("virtbass_enabled", True) else 0.0
-        vol_db = -26.0 * (1.0 - (max(0.0, min(100.0, vol_pct)) / 100.0))
-        comp_on = bool(self.config.get("comp_enabled", True))
-        x1, x2, x3 = [float(v) for v in self.config.get("mb_xovers", [180.18, 1147.32, 6794.81])]
-        thrs = [float(v) for v in self.config.get("mb_thr", [-22.46, -15.88, -15.04, -15.13])]
-        rats = [float(v) for v in self.config.get("mb_rat", [3.4, 2.8, 1.6, 1.8])]
-        mks = [float(v) for v in self.config.get("mb_mk", [3.0, 0.0, 1.1, 1.0])]
-        solos, mutes = self.config.get("mb_solo", [False]*4), self.config.get("mb_mute", [False]*4)
-        any_solo = any(solos)
-        band_g = [0.71 if ((solos[i] if any_solo else not mutes[i])) else 0.0 for i in range(4)]
-
-        mb_xo_str = (
-            f'"mb1_lp1_L:Freq" {x1:.2f} "mb1_lp2_L:Freq" {x1:.2f} "mb1_lp1_R:Freq" {x1:.2f} "mb1_lp2_R:Freq" {x1:.2f} '
-            f'"mb2_hp1_L:Freq" {x1:.2f} "mb2_hp2_L:Freq" {x1:.2f} "mb2_hp1_R:Freq" {x1:.2f} "mb2_hp2_R:Freq" {x1:.2f} '
-            f'"mb2_lp1_L:Freq" {x2:.2f} "mb2_lp2_L:Freq" {x2:.2f} "mb2_lp1_R:Freq" {x2:.2f} "mb2_lp2_R:Freq" {x2:.2f} '
-            f'"mb3_hp1_L:Freq" {x2:.2f} "mb3_hp2_L:Freq" {x2:.2f} "mb3_hp1_R:Freq" {x2:.2f} "mb3_hp2_R:Freq" {x2:.2f} '
-            f'"mb3_lp1_L:Freq" {x3:.2f} "mb3_lp2_L:Freq" {x3:.2f} "mb3_lp1_R:Freq" {x3:.2f} "mb3_lp2_R:Freq" {x3:.2f} '
-            f'"mb4_hp1_L:Freq" {x3:.2f} "mb4_hp2_L:Freq" {x3:.2f} "mb4_hp1_R:Freq" {x3:.2f} "mb4_hp2_R:Freq" {x3:.2f}'
-        )
-        mb_sum_str = " ".join(f'"mb_sum_L:Gain {i+1}" {band_g[i]:.2f} "mb_sum_R:Gain {i+1}" {band_g[i]:.2f}' for i in range(4))
-        mb_params = mb_xo_str + " " + mb_sum_str + " " + " ".join(
-            f'"mb{i+1}_sc4:Threshold level (dB)" {max(-40.0, min(0.0, thrs[i] - vol_db)):.2f} "mb{i+1}_sc4:Ratio (1:n)" {rats[i]:.2f} "mb{i+1}_sc4:Makeup gain (dB)" {mks[i]:.2f}'
-            for i in range(4)
-        )
-        dry_g, wet_g = (0.0, 1.0) if comp_on else (1.0, 0.0)
-        parts = [
-            f'"norm_sc4:Threshold level (dB)" {float(self.config.get("norm_thr", -12.0)):.1f} "norm_mix_L:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_L:Gain 2" {norm_wet:.3f}',
-            f'"norm_mix_R:Gain 1" {1.0 - norm_wet:.3f} "norm_mix_R:Gain 2" {norm_wet:.3f}',
-            f'"hp1_L:Freq" {hpf:.2f} "hp1_R:Freq" {hpf:.2f} "fl_xo1:Freq" {hf_xo:.1f} "fr_xo1:Freq" {hf_xo:.1f} "rl_xo1:Freq" {lf_xo:.1f} "rr_xo1:Freq" {lf_xo:.1f}',
-            f'"vb_add_L:Gain 2" {vb_lin:.4f} "vb_add_R:Gain 2" {vb_lin:.4f}',
-            f'"vareq_lo_L:Freq" {lo_f:.2f} "vareq_lo_R:Freq" {lo_f:.2f} "vareq_lo_L:Gain" {lo_db:.3f} "vareq_lo_R:Gain" {lo_db:.3f}',
-            f'"vareq_mid_L:Freq" {mid_f:.2f} "vareq_mid_R:Freq" {mid_f:.2f} "vareq_mid_L:Gain" {mid_db:.3f} "vareq_mid_R:Gain" {mid_db:.3f}',
-            f'"vareq_hi_L:Gain" {hi_db:.3f} "vareq_hi_R:Gain" {hi_db:.3f}',
-            f'"comp_mix_L:Gain 1" {dry_g:.1f} "comp_mix_L:Gain 2" {wet_g:.1f} "comp_mix_R:Gain 1" {dry_g:.1f} "comp_mix_R:Gain 2" {wet_g:.1f}',
-            mb_params,
-            f'"sum_FL:Gain 2" {side_g:.4f} "sum_FR:Gain 2" {-side_g:.4f}',
-            f'"cf_hf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -12.50 - vol_db)):.2f} "buzz_lf_sc4:Threshold level (dB)" {max(-40.0, min(0.0, -6.18 - vol_db)):.2f}',
-            f'"vol_FL:Gain 1" {lin_vol:.5f} "vol_FR:Gain 1" {lin_vol:.5f} "vol_RL:Gain 1" {lin_vol:.5f} "vol_RR:Gain 1" {lin_vol:.5f}',
-        ]
-        t3_en = bool(self.config.get("tone3_enabled", True))
-        parts.append(" ".join(f'"{n}:Gain" {g if t3_en else 0.0:.2f}' for n, g in TONE3_DRIVER_GAINS))
-        for idx, (freq, q_val, gain) in enumerate(self.config["tone2_bands"], start=1):
-            parts.append(f'"t2_{idx}_L:Freq" {freq:.2f} "t2_{idx}_L:Q" {q_val:.3f} "t2_{idx}_L:Gain" {gain:.2f} "t2_{idx}_R:Freq" {freq:.2f} "t2_{idx}_R:Q" {q_val:.3f} "t2_{idx}_R:Gain" {gain:.2f}')
-
-        param_str = " ".join(parts)
-        if param_str == self._last_param_str:
-            return
-        self._last_param_str = param_str
-        self._enqueue_pw_params(self.node_id, param_str)
-
-    def _enqueue_pw_params(self, nid: str, p_str: str):
-        with self._pw_cond:
-            self._pw_pending = (str(nid), p_str)
-            self._pw_cond.notify()
-
-    def _pw_worker(self):
-        while not self._stop_event.is_set():
-            with self._pw_cond:
-                while self._pw_pending is None and not self._stop_event.is_set():
-                    self._pw_cond.wait(timeout=0.5)
-                if self._stop_event.is_set():
-                    return
-                item = self._pw_pending
-                self._pw_pending = None
+                    item = self._pw_q.get_nowait()
+                except queue.Empty:
+                    break
             if item:
                 nid, p_str = item
                 try:
