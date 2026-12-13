@@ -154,6 +154,7 @@ class ScaleBar(QWidget):
 class EqCanvas(QWidget):
     def __init__(self, ctrl, on_change):
         super().__init__(); self.ctrl, self.on_change, self.sel_disp, self.dragging, self.active_param = ctrl, on_change, 0, None, "gain"
+        self._drag_cache = None
         self.setMinimumHeight(145)
     def _r(self): return 36, 6, self.width() - 46, self.height() - 22
     def _fx(self, f): l, _, w, _ = self._r(); return l + w * (math.log10(max(20.0, min(20000.0, f)) / 20.0) / _LOG_SPAN)
@@ -161,19 +162,33 @@ class EqCanvas(QWidget):
     def _dy(self, d): _, t, _, h = self._r(); return t + h * ((12.0 - max(-6.0, min(12.0, d))) / 18.0)
     def _yd(self, y): _, t, _, h = self._r(); return 12.0 - max(0.0, min(1.0, (y - t) / max(1, h))) * 18.0
     def selected_slot(self): return TONE2_DISPLAY_ORDER[self.sel_disp]
+    def _build_drag_cache(self, drag_slot):
+        bands = self.ctrl.config["tone2_bands"]
+        v_on, v_dep = self.ctrl.config["vareq_enabled"], float(self.ctrl.config.get("vareq_depth", 100.0))
+        hpf_now, hpf_on = self.ctrl.last_hpf, bool(self.ctrl.config.get("hpf_enabled", True))
+        others, vareq_arr, dp_arr = [], [], []
+        for u, c1, s1, c2, s2 in _PLOT_GRID:
+            o_db = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, 0.707 if ib in (0, 7) else q, g) for ib, (f0, q, g) in enumerate(bands) if ib != drag_slot)
+            vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, v_on, v_dep)
+            lf_p = (_bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 70.0, 0.707, 0.0)) if hpf_on else 0.0
+            hf_p = _bq_db_trig("pk", c1, s1, c2, s2, 9250.0, 2.376, -4.0) + _bq_db_trig("hs", c1, s1, c2, s2, 16500.0, 0.707, -9.0)
+            others.append(o_db); vareq_arr.append(vd); dp_arr.append(lf_p + hf_p)
+        self._drag_cache = (drag_slot, others, vareq_arr, dp_arr)
     def mousePressEvent(self, e):
         if e.button() == Qt.MouseButton.LeftButton:
             bands = self.ctrl.config["tone2_bands"]
             best = min(range(8), key=lambda di: math.hypot(e.position().x() - self._fx(bands[TONE2_DISPLAY_ORDER[di]][0]), e.position().y() - self._dy(bands[TONE2_DISPLAY_ORDER[di]][2])))
             slot = TONE2_DISPLAY_ORDER[best]
             if math.hypot(e.position().x() - self._fx(bands[slot][0]), e.position().y() - self._dy(bands[slot][2])) < 18:
-                self.sel_disp = self.dragging = best; self.on_change(commit=False); self.update()
+                self.sel_disp = self.dragging = best; self._build_drag_cache(slot); self.on_change(commit=False); self.update()
     def mouseMoveEvent(self, e):
         if self.dragging is not None:
             b = self.ctrl.config["tone2_bands"][TONE2_DISPLAY_ORDER[self.dragging]]
             b[0] = round(self._xf(e.position().x()), 1); b[2] = max(-12.0, min(12.0, round(self._yd(e.position().y()) * 4.0) / 4.0))
-            self.on_change(commit=True); self.update()
-    def mouseReleaseEvent(self, _): self.dragging = None
+            self.on_change(commit=True, dragging=True); self.update()
+    def mouseReleaseEvent(self, _):
+        if self.dragging is not None:
+            self.dragging = None; self._drag_cache = None; self.on_change(commit=True, dragging=False)
     def wheelEvent(self, e):
         b = self.ctrl.config["tone2_bands"][self.selected_slot()]
         step = 1 if e.angleDelta().y() > 0 else -1
@@ -204,21 +219,26 @@ class EqCanvas(QWidget):
                 q_eff = 0.707 if slot in (0, 7) else q
                 pt = QPointF(l + w * u, self._dy(_bq_db_trig("ls" if slot == 0 else ("hs" if slot == 7 else "pk"), c1, s1, c2, s2, f0, q_eff, g))); path.moveTo(pt) if j == 0 else path.lineTo(pt)
             c = QColor(EQ_COLORS[di]); c.setAlpha(165 if di == self.sel_disp else 65); p.setPen(QPen(c, 1.5)); p.drawPath(path)
-        vp, tp, fp = QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(l, self._dy(0.0))
-        for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-            t2 = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, 0.707 if ib in (0, 7) else q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"], float(self.ctrl.config.get("vareq_depth", 100.0))); x = l + w * u
-            yv, yt = self._dy(vd), self._dy(t2 + vd)
-            vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt))
+        vp, tp, fp, dp = QPainterPath(), QPainterPath(), QPainterPath(), QPainterPath(); fp.moveTo(l, self._dy(0.0))
+        dc = self._drag_cache
+        if dc is not None:
+            d_slot, others, vareq_arr, dp_arr = dc
+            df0, dq, dg = bands[d_slot]; dq_eff = 0.707 if d_slot in (0, 7) else dq
+            dk = "ls" if d_slot == 0 else ("hs" if d_slot == 7 else "pk")
+            for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+                t2 = others[j] + _bq_db_trig(dk, c1, s1, c2, s2, df0, dq_eff, dg); vd = vareq_arr[j]; x = l + w * u
+                yv, yt, yd = self._dy(vd), self._dy(t2 + vd), self._dy(dp_arr[j])
+                vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt)); dp.moveTo(QPointF(x, yd)) if j == 0 else dp.lineTo(QPointF(x, yd))
+        else:
+            hpf_now, hpf_on = self.ctrl.last_hpf, bool(self.ctrl.config.get("hpf_enabled", True))
+            for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
+                t2 = sum(_bq_db_trig("ls" if ib == 0 else ("hs" if ib == 7 else "pk"), c1, s1, c2, s2, f0, 0.707 if ib in (0, 7) else q, g) for ib, (f0, q, g) in enumerate(bands)); vd = _vareq_resp_trig(c1, s1, c2, s2, self.ctrl.last_vol, self.ctrl.config["vareq_enabled"], float(self.ctrl.config.get("vareq_depth", 100.0))); x = l + w * u
+                lf_prot = (_bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 70.0, 0.707, 0.0)) if hpf_on else 0.0
+                hf_prot = _bq_db_trig("pk", c1, s1, c2, s2, 9250.0, 2.376, -4.0) + _bq_db_trig("hs", c1, s1, c2, s2, 16500.0, 0.707, -9.0)
+                yv, yt, yd = self._dy(vd), self._dy(t2 + vd), self._dy(lf_prot + hf_prot)
+                vp.moveTo(QPointF(x, yv)) if j == 0 else vp.lineTo(QPointF(x, yv)); tp.moveTo(QPointF(x, yt)) if j == 0 else tp.lineTo(QPointF(x, yt)); fp.lineTo(QPointF(x, yt)); dp.moveTo(QPointF(x, yd)) if j == 0 else dp.lineTo(QPointF(x, yd))
         fp.lineTo(l + w, self._dy(0.0)); gr = QLinearGradient(0, t, 0, t + h); gr.setColorAt(0.0, QColor(56, 189, 248, 58)); gr.setColorAt(1.0, QColor(244, 63, 94, 42))
         p.fillPath(fp, gr)
-        dp = QPainterPath()
-        hpf_now = self.ctrl.last_hpf
-        hpf_on = bool(self.ctrl.config.get("hpf_enabled", True))
-        for j, (u, c1, s1, c2, s2) in enumerate(_PLOT_GRID):
-            lf_prot = (_bq_db_trig("hp", c1, s1, c2, s2, hpf_now, 0.707, 0.0) + 2.0 * _bq_db_trig("hp", c1, s1, c2, s2, 70.0, 0.707, 0.0)) if hpf_on else 0.0
-            hf_prot = _bq_db_trig("pk", c1, s1, c2, s2, 9250.0, 2.376, -4.0) + _bq_db_trig("hs", c1, s1, c2, s2, 16500.0, 0.707, -9.0)
-            yd = self._dy(lf_prot + hf_prot)
-            dp.moveTo(QPointF(l + w * u, yd)) if j == 0 else dp.lineTo(QPointF(l + w * u, yd))
         p.setPen(QPen(QColor("#64748b"), 1.2, Qt.PenStyle.DotLine)); p.drawPath(dp)
         p.setPen(QPen(QColor("#38bdf8"), 2.3)); p.drawPath(tp)
         p.setPen(QPen(QColor("#facc15"), 1.8, Qt.PenStyle.DashLine)); p.drawPath(vp)
@@ -917,7 +937,14 @@ class ControlWindow(QDialog):
             self.ctrl.config[k] = v
         self.ctrl.save_config(); self.ctrl.sync(force_routing=False); self.on_sync()
 
-    def _on_canvas_change(self, commit=True):
+    def _on_canvas_change(self, commit=True, dragging=False):
+        if dragging:
+            f0, _, gain = self.ctrl.config["tone2_bands"][self.eq_canvas.selected_slot()]
+            self.btn_eq_f.setText(f"{f0/1000:.2f} kHz" if f0 >= 1000 else f"{f0:.1f} Hz")
+            self.btn_eq_g.setText(f"{gain:+.2f} dB")
+            if not self._sync_timer.isActive():
+                self._sync_timer.start()
+            return
         self.sync_widgets()
         if commit:
             self._sync_timer.start()
