@@ -32,7 +32,10 @@ class DspEngine:
         self._stop_event = threading.Event()
         self._ev_timer = None
         self._post_timer = None
+        self._pw_pending = None
+        self._pw_cond = threading.Condition()
         self.on_state_callbacks = []
+        threading.Thread(target=self._pw_worker, daemon=True).start()
 
     def _emit_state(self, text: str, active: bool):
         for cb in self.on_state_callbacks:
@@ -159,12 +162,32 @@ class DspEngine:
         param_str = " ".join(parts)
         if param_str == self._last_param_str:
             return
-        try:
-            _run(["pw-cli", "set-param", str(self.node_id), "Props", f"{{ params = [ {param_str} ] }}"], check=True)
-            self._last_param_str = param_str
-        except subprocess.CalledProcessError:
-            self.node_id = None
-            self._last_param_str = ""
+        self._last_param_str = param_str
+        self._enqueue_pw_params(self.node_id, param_str)
+
+    def _enqueue_pw_params(self, nid: str, p_str: str):
+        with self._pw_cond:
+            self._pw_pending = (str(nid), p_str)
+            self._pw_cond.notify()
+
+    def _pw_worker(self):
+        while not self._stop_event.is_set():
+            with self._pw_cond:
+                while self._pw_pending is None and not self._stop_event.is_set():
+                    self._pw_cond.wait(timeout=0.5)
+                if self._stop_event.is_set():
+                    return
+                item = self._pw_pending
+                self._pw_pending = None
+            if item:
+                nid, p_str = item
+                try:
+                    _run(["pw-cli", "set-param", nid, "Props", f"{{ params = [ {p_str} ] }}"], check=True)
+                except subprocess.CalledProcessError:
+                    if nid == str(self.node_id):
+                        self.node_id = None; self._last_param_str = ""
+                    elif nid == str(self.mic_node_id):
+                        self.mic_node_id = None; self._last_mic_param_str = ""
 
     def apply_mic_params(self):
         if not self.mic_node_id:
@@ -204,12 +227,8 @@ class DspEngine:
         )
         if p_str == self._last_mic_param_str:
             return
-        try:
-            _run(["pw-cli", "set-param", str(self.mic_node_id), "Props", f"{{ params = [ {p_str} ] }}"], check=True)
-            self._last_mic_param_str = p_str
-        except subprocess.CalledProcessError:
-            self.mic_node_id = None
-            self._last_mic_param_str = ""
+        self._last_mic_param_str = p_str
+        self._enqueue_pw_params(self.mic_node_id, p_str)
 
     def sync_mic(self, force_routing: bool = False):
         if force_routing:
