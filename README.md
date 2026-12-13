@@ -71,7 +71,7 @@ For the complete decoded Apple CoreAudio filter tables (`Tone1`–`Tone3`, `VarE
 ## Installation & Usage
 
 ```bash
-git clone https://github.com/compnut21//macbook12-audiodsp.git
+git clone https://github.com/compnut21/macbook12-audiodsp.git
 
 cd macbook12-audiodsp
 ./manage.sh -i
